@@ -65,11 +65,11 @@
     });
     return node;
   }
-  function field(form, label, value = "", isAmount = false) {
+  function field(form, label, value = "", isAmount = false, multiline = true) {
     const wrapper = element("label");
     wrapper.className = "gp-followup-field";
     wrapper.append(element("span", label));
-    const input = element(isAmount ? "input" : "textarea");
+    const input = element(isAmount || !multiline ? "input" : "textarea");
     input.value = String(value);
     if (isAmount) input.inputMode = "numeric";
     else input.maxLength = 500;
@@ -248,37 +248,81 @@
     }
     if (!has("sales") || !data.can_propose_amendment) return;
     const editor = element("details");
-    editor.append(element("summary", pending?.status === "pending" ? "ارسال نسخهٔ تازهٔ اصلاحیه" : "تنظیم اصلاحیه"));
+    editor.append(element("summary", pending?.status === "pending" ? "ویرایش نسخهٔ پیشنهادی" : "ویرایش اقلام و سفارش"));
     editor.dataset.orderAmendmentEditor = "";
+    editor.open = Boolean(data.can_approve);
     panel.append(editor);
     const original = pending?.status === "pending" ? pending : data.amendment_current;
     const terms = data.amendment_mixed_terms;
     const initial = terms ? {...original, settlement: terms, total: Object.values(terms).reduce((a, b) => a + b, 0)} : original;
-    const fields = group(editor, "gp-followup-fields");
+    const rows = group(editor, "gp-amendment-items");
+    const items = new Map();
+    const add = row => {
+      const item = element("details");
+      item.className = "gp-amendment-item";
+      const summary = element("summary");
+      const name = element("strong");
+      const caption = element("small");
+      summary.append(name, caption);
+      item.append(summary);
+      rows.append(item);
+      const line = group(item, "gp-followup-fields gp-amendment-item-fields");
+      const product = field(line, "نام کالا", row.product ?? "", false, false);
+      const quantity = field(line, "تعداد", row.quantity ?? 1, true);
+      const unit = field(line, "قیمت واحد (تومان)", row.unit ?? 0, true);
+      const type = choice(line, "نوع خرید", purchaseTypes, row.type);
+      const panelSwitch = field(line, "سوییچ", row.switch ?? "", false, false);
+      const updateSummary = () => {
+        name.textContent = product.value.trim() || "قلم جدید";
+        const count = Number(ascii(quantity.value));
+        const price = Number(ascii(unit.value));
+        caption.textContent = [
+          count > 0 ? count.toLocaleString("fa-IR") + " عدد" : "",
+          unit.value.trim() && Number.isFinite(price) ? money(price) + " / واحد" : "",
+          purchaseTypes[type.value],
+          panelSwitch.value.trim(),
+        ].filter(Boolean).join(" · ");
+      };
+      line.addEventListener("input", updateSummary);
+      updateSummary();
+      items.set(item, () => {
+        try {
+          if (!product.value.trim() || !type.value) throw new Error("نام کالا و نوع خرید را مشخص کنید.");
+          return {product: product.value, quantity: enteredAmount(quantity), unit: enteredAmount(unit, 0),
+            type: type.value, switch: panelSwitch.value};
+        } catch (error) {
+          item.open = true;
+          summary.focus();
+          throw error;
+        }
+      });
+      line.append(button("حذف قلم", () => {
+        const next = item.nextElementSibling ?? item.previousElementSibling;
+        items.delete(item);
+        item.remove();
+        (next?.querySelector("summary") ?? addItem).focus();
+      }));
+      return item;
+    };
+    const addItem = button("افزودن قلم", () => {
+      const item = add({});
+      item.open = true;
+      item.querySelector("input").focus();
+    });
+    initial.items.forEach(add);
+    editor.append(addItem);
+    const termsEditor = element("details");
+    termsEditor.className = "gp-amendment-terms";
+    termsEditor.append(element("summary", "فاکتور، ارسال و مبالغ تسویه"));
+    editor.append(termsEditor);
+    const fields = group(termsEditor, "gp-followup-fields");
     const invoice = choice(fields, "نوع فاکتور", {"رسمی": "رسمی", "غیررسمی": "غیررسمی"}, initial.invoice);
     const shipping = field(fields, "روش ارسال", initial.shipping);
     const address = field(fields, "نشانی ارسال", initial.address);
     const total = field(fields, "مبلغ نهایی فاکتور (تومان)", initial.total, true);
     const parts = Object.entries(settlementParts).map(([key, label]) =>
       [key, field(fields, label + " (تومان)", initial.settlement[key], true)]);
-    const note = field(fields, "توضیح اصلاحیه برای مشتری");
-    const rows = group(editor, "gp-followup-list");
-    const items = new Map();
-    const add = row => {
-      const line = group(rows, "gp-followup-fields");
-      const product = field(line, "نام کالا", row.product ?? "");
-      const quantity = field(line, "تعداد", row.quantity ?? 1, true);
-      const unit = field(line, "قیمت واحد (تومان)", row.unit ?? 0, true);
-      const type = choice(line, "نوع خرید", purchaseTypes, row.type);
-      const panelSwitch = field(line, "سوییچ", row.switch ?? "");
-      items.set(line, () => ({
-        product: product.value, quantity: enteredAmount(quantity), unit: enteredAmount(unit, 0),
-        type: type.value, switch: panelSwitch.value,
-      }));
-      line.append(button("حذف قلم", () => { items.delete(line); line.remove(); }));
-    };
-    initial.items.forEach(add);
-    editor.append(button("افزودن قلم", () => add({})));
+    const note = field(editor, "توضیح اصلاحیه برای مشتری");
     let retry = null;
     const saveStatus = element("p");
     saveStatus.setAttribute("role", "status");
@@ -710,6 +754,7 @@
     "در انتظار تأیید": "در انتظار بررسی",
     "نیازمند اصلاح": "در انتظار اصلاح مشتری",
   };
+  const approvalQueueLabel = "سفارشات در انتظار تأیید";
 
   /** Identify live customer preorders without moving staff-entered orders. */
   function isPreorder(order) {
@@ -737,12 +782,12 @@
       panel = element("section");
       panel.id = "gpPreorders";
       panel.hidden = true;
-      panel.setAttribute("aria-label", "پیش‌سفارش‌ها");
+      panel.setAttribute("aria-label", approvalQueueLabel);
       const orders = button("سفارش‌ها", () => select(false));
       const message = element("p");
       message.setAttribute("role", "status");
       controls.append(message);
-      const preorders = button("پیش‌سفارش‌ها", async () => {
+      const preorders = button(approvalQueueLabel, async () => {
         select(true);
         message.textContent = "";
         try { if (typeof refresh === "function") await refresh(); }
@@ -762,9 +807,9 @@
     }
     const orders = typeof ORD === "undefined" ? [] : ORD.filter(isPreorder).reverse();
     controls.querySelector("#gpPreordersButton").textContent =
-      "پیش‌سفارش‌ها (" + orders.length.toLocaleString("fa-IR") + ")";
+      approvalQueueLabel + " (" + orders.length.toLocaleString("fa-IR") + ")";
     panel.replaceChildren();
-    if (!orders.length) panel.append(element("p", "پیش‌سفارشی برای بررسی وجود ندارد."));
+    if (!orders.length) panel.append(element("p", "سفارشی در انتظار تأیید نیست."));
     for (const order of orders) {
       const row = element("article");
       row.className = "gp-preorder-row";

@@ -28,7 +28,7 @@ const shipHistory=()=>null;
 const invBySerial=s=>({imei:'SAMPLE-IMEI',carton_code:'SAMPLE-01'});
 const serialSource=iv=>'کارتن '+iv.carton_code;
 const orderItemSerials=(_,it)=>it.serials||[];
-let sentAction, approvedAction;
+let sentAction, approvedAction, amendmentFixture, amendmentAction;
 window.fetch=async(path,options)=>{
   if(options?.method==='POST'){
     if(path==='/api/customer-order/approve'){
@@ -37,13 +37,17 @@ window.fetch=async(path,options)=>{
       return {ok:true,text:async()=>'{}'};
     }
     sentAction=JSON.parse(options.body);
+    if(sentAction.action==='propose_amendment'){
+      amendmentAction=sentAction;
+      return {ok:true,text:async()=>JSON.stringify(amendmentFixture)};
+    }
     return {ok:true,text:async()=>JSON.stringify({
       correction:{status:'requested',settlement_amounts:sentAction.settlement_amounts},
     })};
   }
   const response=path.endsWith('/alerts?scope=payments')
     ? {count:0,items:[]}
-    : {can_approve:true,estimated_total:245000000,can_return:true,agent_settlement_review:{reason:'درخواست نمونه تغییر تسویه'},
+    : amendmentFixture ?? {can_approve:true,estimated_total:245000000,can_return:true,agent_settlement_review:{reason:'درخواست نمونه تغییر تسویه'},
        agent_settlement_amounts:{cash_amount:245000000}};
   return {ok:true,text:async()=>JSON.stringify(response)};
 };
@@ -121,6 +125,7 @@ try{
   check(!$('gpOrderAlertsList').querySelector('button'),'no preorder in bell');
   $('gpOrderAlertsDialog').close();
   window.gpOrderFollowup.renderPreorders();
+  check($('gpPreordersButton').textContent.startsWith('سفارشات در انتظار تأیید'),'approval queue label');
   check(!window.gpOrderFollowup.showInOrderList(ORD[0]),'pending customer order omitted from ordinary orders');
   $('gpPreordersButton').click();
   check(!$('gpPreorders').hidden&&getComputedStyle($('ordinaryOrders')).display==='none','preorder tab isolates the queue');
@@ -144,6 +149,43 @@ try{
   check(approvedAction?.id===1&&approvedAction.total===245000000,'whole order approval uses the original invoice');
   check(!$('gpPreorders').querySelector('article')&&window.gpOrderFollowup.showInOrderList(ORD[0]),'approved order leaves the queue');
   ORD[0].approval_status=approvalStatus;
+  amendmentFixture={
+    can_approve:true,can_return:true,can_propose_amendment:true,estimated_total:245000000,
+    amendment_basis:'demo-revision',amendment_current:{
+      invoice:'رسمی',shipping:'پیک',address:'نشانی نمونه',total:245000000,
+      settlement:{cash_amount:245000000,check_amount:0,credit_amount:0,wallet_amount:0},
+      items:[
+        {product:'I90',quantity:20,unit:10000000,type:'panel',switch:'ایران‌کیش'},
+        {product:'H9',quantity:5,unit:9000000,type:'serial',switch:''},
+      ],
+    },
+  };
+  openOrderDetails(1,'requests');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const editor=document.querySelector('[data-order-amendment-editor]');
+  const itemRows=editor.querySelectorAll('.gp-amendment-item');
+  check(editor.open&&itemRows.length===2&&Array.from(itemRows).every(item=>!item.open),'all item summaries visible');
+  check(itemRows[0].querySelector('summary').textContent.includes('ایران‌کیش'),'switch shown in compact summary');
+  itemRows[0].open=true;
+  const [product,quantity,unit,panelSwitch]=itemRows[0].querySelectorAll('input');
+  product.value='I80';quantity.value='۲';unit.value='۱۴۰۰۰۰۰۰';panelSwitch.value='پرداخت نوین';
+  itemRows[0].querySelector('select').value='agent';
+  panelSwitch.dispatchEvent(new Event('input',{bubbles:true}));
+  check(itemRows[0].querySelector('summary').textContent.includes('۲ عدد'),'item summary reflects edits');
+  const addItem=Array.from(editor.querySelectorAll('button')).find(btn=>btn.textContent==='افزودن قلم');
+  addItem.click();
+  const newItem=editor.querySelector('.gp-amendment-item:last-child');
+  check(newItem.open&&newItem.contains(document.activeElement),'focus follows a new item');
+  newItem.querySelector('button').click();
+  editor.querySelector(':scope > label textarea').value='تغییر اقلام نمونه';
+  Array.from(editor.querySelectorAll('button')).find(btn=>btn.textContent==='ارسال اصلاحیه به اپ مشتری').click();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  check(JSON.stringify(amendmentAction?.proposal.items)===JSON.stringify([
+    {product:'I80',quantity:2,unit:14000000,type:'agent',switch:'پرداخت نوین'},
+    amendmentFixture.amendment_current.items[1],
+  ]),'all edited and untouched lines sent in the amendment');
+  closeOrderDetails();
+  amendmentFixture=null;
   role='prep';openOrderDetails(1,'payment');
   check(!document.querySelector('[data-od2-tab="requests"]'),'requests restricted to staff roles');
   check(!document.querySelector('[data-od2-image]'),'non finance image hidden');

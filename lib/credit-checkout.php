@@ -172,7 +172,7 @@ final class GpCreditCheckout
         if ($preparing && ($order['approval_status'] ?? '') !== 'تأیید شده' && $this->isCustomerOrder($prior)
             && (($prior['source'] ?? '') === 'customer' || !empty($prior['purchase_items']))
             && in_array($prior['approval_status'] ?? '', ['در انتظار تأیید', 'نیازمند اصلاح'], true)) {
-            throw new DomainException('ابتدا پیش‌سفارش را تأیید کنید.', 409);
+            throw new DomainException('ابتدا سفارش را تأیید کنید.', 409);
         }
         if (isset($prior['agent_settlement_review']) && empty($order['deleted'])
             && (($order['approval_status'] ?? '') === 'تأیید شده'

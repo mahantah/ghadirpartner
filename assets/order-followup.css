@@ -59,6 +59,17 @@
 .gp-followup-card p:empty { display: none; }
 #orderDetailBody [data-od2-panel="requests"] > .gp-followup-card + .gp-followup-card { margin-block-start: .75rem; }
 .gp-followup-card[hidden] { display: none; }
+.gp-amendment-items { display: grid; gap: .4rem; margin-block: .75rem; }
+.gp-amendment-item, .gp-amendment-terms {
+  min-width: 0;
+  border: 1px solid #dce5ef;
+  border-radius: .65rem;
+  padding: .55rem .75rem;
+}
+.gp-amendment-item summary, .gp-amendment-terms summary { color: #102a43; cursor: pointer; overflow-wrap: anywhere; }
+.gp-amendment-item summary small { display: block; padding-inline-start: 1rem; margin-block-start: .15rem; }
+.gp-amendment-item-fields, .gp-amendment-terms .gp-followup-fields { margin-block-start: .65rem; }
+.gp-amendment-terms { margin-block: .75rem; }
 [data-order-followup-mounted] details { border-top: 1px solid #dce5ef; padding-block-start: .65rem; }
 [data-order-followup-mounted] summary { color: #102a43; cursor: pointer; font-weight: 700; }
 [data-order-followup-mounted] details > :not(summary) { margin-block-start: .65rem; }
