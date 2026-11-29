@@ -1,0 +1,22 @@
+diff --git a/app.html b/app.html
+--- a/app.html
++++ b/app.html
+@@ -2625,3 +2625,3 @@
+ <script>window.__gpOdLegacy={open:window.openOrderDetails,close:window.closeOrderDetails};</script>
+-<script src="/assets/order-details-v2-approved-20261024.js?v=20261108paneloutline&whfix=20261029menu&proofs=4" defer></script>
++<script src="/assets/order-details-v2-approved-20261024.js?v=20261108paneloutline&whfix=20261029menu&proofs=4&suggested-shipping-date=1" defer></script>
+ <script src="/assets/production-order-details-bridge-v1.js?v=1&whfix=20261028a&followup=1" defer></script>
+diff --git a/assets/order-details-v2-approved-20261024.js b/assets/order-details-v2-approved-20261024.js
+--- a/assets/order-details-v2-approved-20261024.js
++++ b/assets/order-details-v2-approved-20261024.js
+@@ -113,2 +113,6 @@
+   const ship=shipHistory(o),panels=gpOdList(o.panels).length?o.panels:(o.psp?[o.psp]:[]);
++  // Checkout already stores a Jalali date. Localize its digits without reparsing it.
++  const suggestedDate=typeof o.suggested_shipping_date==='string'
++    ? o.suggested_shipping_date.replace(/[0-9]/g,digit=>Number(digit).toLocaleString('fa-IR'))
++    : '';
+   return '<div class="od2-grid">'+gpOdCard('نشانی و ارسال',gpOdFields(
+@@ -116,2 +120,3 @@
+     gpOdField('کدپستی سفارش',d.postal_code)+gpOdField('روش ارسال',o.shipping_type)+
++    gpOdField('تاریخ پیشنهادی ارسال مشتری',suggestedDate)+
+     gpOdField('وضعیت سفارش',o.status)+gpOdField('زمان ارسال',gpOdDate(ship&&ship.at),true)+
