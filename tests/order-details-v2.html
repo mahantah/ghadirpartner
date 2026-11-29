@@ -219,6 +219,13 @@ try{
   check(document.querySelector('[data-od2-panel="payment"]').textContent.includes('تصویری در اطلاعات پرداخت'),'empty evidence state');
   closeOrderDetails();ORD[0].settlement_details=saved;
   check(JSON.stringify(ORD)===before,'read only order data');
+  ORD[0].invoice_amendment={label:'فاکتور پیشنهادی',total:600,items:[{product:'Replacement',qty:1,unit_price:600}]};
+  ORD[0].online_payment_label='پرداخت آنلاین';
+  check(window.gpOrderFollowup.settlementHtml(ORD[0],'تسویه کامل').includes('پرداخت آنلاین'),'gateway is distinct in the settlement column');
+  openOrderDetails(1,'overview');
+  check(document.querySelector('.gp-order-amendment-summary').textContent.includes('Replacement'),'proposal displayed in order overview');
+  closeOrderDetails();
+  delete ORD[0].invoice_amendment;delete ORD[0].online_payment_label;
   openOrderDetails(1,'payment');
   const drawer=document.querySelector('.od2-drawer');
   check(drawer.getBoundingClientRect().right<=innerWidth+1&&drawer.getBoundingClientRect().left>=-1,'drawer in viewport');

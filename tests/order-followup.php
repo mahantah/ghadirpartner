@@ -100,6 +100,23 @@ $revision = [
     ],
 ];
 $proposal = $workflow->proposeAmendment($shipped, $revision, $now);
+require_once dirname(__DIR__).'/lib/order-display.php';
+$view = GpOrderDisplay::decorate($shipped);
+$assert($view['invoice_amendment']['items'][0]['product'] === 'Replacement'
+    && $view['invoice_amendment']['total'] === 600, 'Sent proposals must be visible on the staff order.');
+$customer = ['roles' => ['customer'], 'customer_id' => $shipped['customer_id']];
+$customerView = GpOrderDisplay::customerOrders($customer, [$shipped])[0];
+$assert($customerView['items'][0]['product'] === 'Replacement' && $customerView['estimated_total'] === $shipped['estimated_total'],
+    'The customer sees updated lines without a change to the payable amount.');
+$online = $shipped;
+unset($online['credit_checkout']);
+$online['native_settlement'] = ['cash_amount' => 800];
+$online['irankish_order_payment'] = ['amount' => 800];
+$assert(!isset(GpOrderDisplay::decorate($online)['online_payment_label']), 'An unpaid checkout must not be presented as an online payment.');
+$online['irankish_order_payment']['receipt'] = ['amount' => 800, 'reference' => 'FIXTURE-RECEIPT'];
+$assert(GpOrderDisplay::decorate($online)['payment_method_label'] === 'پرداخت آنلاین', 'The confirmed gateway channel must be explicit.');
+$online['native_settlement']['cash_amount'] = 900;
+$assert(GpOrderDisplay::decorate($online)['payment_method_label'] === 'ترکیبی شامل پرداخت آنلاین', 'Split payment must retain its other components.');
 $assert($proposal['difference'] === -200, 'The shipped order may receive a separate price adjustment.');
 $assert($workflow->proposeAmendment($shipped, $revision, $now) === $proposal, 'Retry must not create a second version.');
 $denied(static function () use ($review, &$shipped, $now) {

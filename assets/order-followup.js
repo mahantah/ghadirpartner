@@ -15,9 +15,10 @@
     const progress = order.settlement_progress;
     const review = order.order_edit_review;
     const pending = review && !(review.checked?.settlement && review.checked?.shipping);
-    const editBadge = pending
+    const online = order.online_payment_label ? element("small", order.online_payment_label).outerHTML : "";
+    const editBadge = online + (pending
       ? '<span class="badge pay-check">ویرایش شده · نیاز به بررسی</span>'
-      : review ? '<span class="badge">ویرایش شده · بررسی شد</span>' : "";
+      : review ? '<span class="badge">ویرایش شده · بررسی شد</span>' : "");
     const selector = `data-settlement-order="${Number(order.id) || 0}"`;
     const pendingCredit = ["اعتباری · در انتظار تأیید", "ترکیبی با اعتبار · در انتظار تأیید"];
     if (progress?.awaiting_approval === true && pendingCredit.includes(progress.label)) {
@@ -33,12 +34,29 @@
     </span>`;
   }
 
+  /** Show proposed rows alongside the order snapshot used for dispatch and payment. */
+  function amendmentHtml(order) {
+    const invoice = order.invoice_amendment;
+    if (!invoice?.items?.length) return "";
+    const summary = element("div");
+    summary.className = "gp-order-amendment-summary";
+    summary.append(element("strong", invoice.label));
+    const items = element("ul");
+    for (const item of invoice.items) {
+      items.append(element("li", item.product + " · " + Number(item.qty).toLocaleString("fa-IR") +
+        " عدد × " + money(item.unit_price)));
+    }
+    summary.append(items, element("small", "مبلغ اصلاحیه " + money(invoice.total)));
+    return summary.outerHTML;
+  }
+
   function updateSettlement(summary) {
     const id = Number(summary.order_id);
     if (!Number.isSafeInteger(id) || id < 1 || !Object.hasOwn(summary, "settlement_progress")) return;
     const order = typeof ORD !== "undefined" ? ORD.find(item => Number(item.id) === id) : null;
     if (order) order.settlement_progress = summary.settlement_progress;
-    const shown = {id, settlement_progress: summary.settlement_progress, order_edit_review: order?.order_edit_review};
+    const shown = {id, settlement_progress: summary.settlement_progress, order_edit_review: order?.order_edit_review,
+      online_payment_label: order?.online_payment_label};
     for (const node of document.querySelectorAll(`[data-settlement-order="${id}"]`)) {
       node.outerHTML = settlementHtml(shown, order && typeof detailPayBadge === "function" ? detailPayBadge(order.payment_status) : "");
     }
@@ -435,6 +453,11 @@
 
   async function mount(root, id, activeSection) {
     window.gpOrderShippingReceipts?.mount(root, id);
+    const overviewPanel = root?.querySelector('[data-od2-panel="overview"]');
+    if (overviewPanel && !overviewPanel.querySelector(".gp-order-amendment-summary") && typeof ORD !== "undefined") {
+      const order = ORD.find(item => Number(item.id) === Number(id));
+      if (order?.invoice_amendment) overviewPanel.insertAdjacentHTML("beforeend", amendmentHtml(order));
+    }
     if (!root || !allowed() || root.querySelector("[data-order-followup-mounted]")) return;
     const overview = root.querySelector('[data-od2-panel="overview"]');
     const inline = root.classList.contains?.("gp-preorder-detail");
@@ -1033,6 +1056,6 @@
       }
     };
   }
-  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, renderPreorders,
+  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, amendmentHtml, renderPreorders,
     showInOrderList: order => !isPreorder(order)};
 })();

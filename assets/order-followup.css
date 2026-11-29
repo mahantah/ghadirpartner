@@ -75,6 +75,8 @@
 #orderDetailBody [data-od2-panel="requests"] > .gp-followup-card + .gp-followup-card { margin-block-start: .75rem; }
 .gp-followup-card[hidden] { display: none; }
 .gp-amendment-items { display: grid; gap: .4rem; margin-block: .75rem; }
+.gp-order-amendment-summary { margin-block: .45rem; padding: .55rem; background: #fff4e6; border-radius: .5rem; color: #102a43; }
+.gp-order-amendment-summary ul { margin-block: .35rem; padding-inline-start: 1rem; }
 .gp-amendment-invoice { margin-block: .75rem; padding: .8rem; border: 1px solid #dce5ef; border-radius: .65rem; background: #f4f8fc; }
 .gp-amendment-invoice ul { list-style: none; padding: 0; margin: .5rem 0; }
 .gp-amendment-invoice li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: .45rem 0; border-block-end: 1px solid #dce5ef; }
