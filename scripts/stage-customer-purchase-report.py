@@ -302,6 +302,7 @@ class CustomerPurchaseReportStage:
         "lib/order-followup.php",
         "lib/order-edit-review.php",
         "lib/order-amendments.php",
+        "lib/order-display.php",
         "lib/credit-checkout.php",
         "lib/order-wallet.php",
         "lib/irankish-wallet.php",
@@ -889,6 +890,13 @@ class CustomerPurchaseReportStage:
             " $settlementProgress=$settlementProgress??new GpOrderSettlementProgress(new GpCreditModel());\n"
             " $o['settlement_progress']=$settlementProgress->read($o);\n",
         )
+        projection = " $o['settlement_progress']=$settlementProgress->read($o);\n"
+        index = self._insert(
+            index,
+            projection,
+            projection + " require_once __DIR__.'/lib/order-display.php';\n"
+            " $o=GpOrderDisplay::decorate($o);\n",
+        )
         row = '<td><span class="badge ${payClass(o.payment_status)}">${esc(o.payment_status)}</span></td><td><span class="badge ${statusClass(o.status)}">'
         new_row = '<td>${window.gpOrderFollowup?.settlementHtml(o,detailPayBadge(o.payment_status))??detailPayBadge(o.payment_status)}</td><td><span class="badge ${statusClass(o.status)}">'
         # The dashboard has a similar row, so scope the patch to the Orders list.
@@ -903,6 +911,12 @@ class CustomerPurchaseReportStage:
                 listing,
                 "let all=orderFiltered().filter(o=>window.gpOrderFollowup?.showInOrderList(o)??true),",
             )
+        items = "${itemSummary(o)}"
+        orders = self._insert(
+            orders,
+            items,
+            items + "${window.gpOrderFollowup?.amendmentHtml(o)??''}",
+        )
         app = prefix + marker + self._insert(orders, row, new_row) + end + suffix
         app = self._insert(
             app,
@@ -917,6 +931,37 @@ class CustomerPurchaseReportStage:
             app, modal, "${window.gpOrderFollowup?.settlementHtml(o)??''}" + modal
         )
         return index, app
+
+    def stage_customer_order_display(self, router: str) -> str:
+        """Decorate the customer list after its existing authorization and filtering."""
+        anchor = "if($p==='/api/orders'&&$m==='GET')"
+        start = router.index(anchor)
+        next_route = re.search(r"(?m)^[ \t]*if\s*\(\s*\$p\b", router[start + len(anchor):])
+        if next_route is None:
+            raise ValueError("Customer orders handler boundary not found.")
+        end = start + len(anchor) + next_route.start()
+        handler = router[start:end]
+        if "GpOrderDisplay::respondCustomer(" in handler:
+            return router
+        if not re.search(r"\$u\s*=\s*auth\s*\(", handler):
+            raise ValueError("Customer orders authentication anchor not found.")
+        handler = self._insert(handler, anchor + "{", anchor + "{"
+            "require_once dirname(__DIR__).'/lib/order-display.php';")
+        handler = self._insert(handler, "out(", "GpOrderDisplay::respondCustomer($u,")
+        return router[:start] + handler + router[end:]
+
+    def stage_customer_order_cards(self, web: str) -> str:
+        """Show the amendment total and verified channel in the customer's order card."""
+        anchor = 'if (line)\n                card.append(this.detailLine("اقلام سفارش", line));'
+        return self._insert(
+            web,
+            anchor,
+            anchor + '\n            const proposedInvoice = r521Record(order.invoice_amendment);'
+            '\n            if (typeof proposedInvoice.total === "number")'
+            '\n                card.append(this.detailLine(r521Text(proposedInvoice.label), r521Money(proposedInvoice.total)));'
+            '\n            if (order.online_payment_label)'
+            '\n                card.append(this.detailLine("روش پرداخت", r521Text(order.online_payment_label)));',
+        )
 
     def stage_staff_order_edit(self, index: str) -> str:
         """Record order edits within the authenticated editor's existing transaction."""
@@ -969,8 +1014,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=19"></script>'
-        for previous_version in range(1, 19):
+        script = '<script defer src="/assets/order-followup.js?v=20"></script>'
+        for previous_version in range(1, 20):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -1018,10 +1063,10 @@ class CustomerPurchaseReportStage:
     def stage_followup_styles(self, app: str) -> str:
         """Replace the known legacy links and load each stylesheet exactly once."""
         shipping = '<link rel="stylesheet" href="/assets/order-shipping-receipts.css?v=1">'
-        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=10">'
+        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=11">'
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css'
         app = re.sub(
-            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|10)">\r?\n?',
+            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|1[01])">\r?\n?',
             "",
             app,
         )
@@ -1541,6 +1586,7 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
                 self._package / "config/portal-membership.yaml",
                 output / "config/portal-membership.yaml",
             )
+            router = self.stage_customer_order_display(router)
             (target / "index.php").write_text(
                 self.stage_credit_checkout(
                     self.stage_order_revision(
@@ -1553,7 +1599,7 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
                     partner=True,
                 )
             )
-            web = (source / "partners/portal.html").read_text()
+            web = self.stage_customer_order_cards((source / "partners/portal.html").read_text())
             policy = json.loads(
                 (self._package / "config/portal-activity.yaml").read_text()
             )
