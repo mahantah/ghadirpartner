@@ -16,7 +16,10 @@
     const review = order.order_edit_review;
     const pending = review && !(review.checked?.settlement && review.checked?.shipping);
     const online = order.online_payment_label ? element("small", order.online_payment_label).outerHTML : "";
-    const editBadge = online + (pending
+    const receipt = order.online_payment_receipt;
+    const result = receipt ? element("small", "ایران‌کیش: " + receipt.status +
+      " · کد پیگیری " + receipt.reference + " · " + money(receipt.amount)).outerHTML : "";
+    const editBadge = online + result + (pending
       ? '<span class="badge pay-check">ویرایش شده · نیاز به بررسی</span>'
       : review ? '<span class="badge">ویرایش شده · بررسی شد</span>' : "");
     const selector = `data-settlement-order="${Number(order.id) || 0}"`;
@@ -32,6 +35,17 @@
       <small>واریزی تأییدشده ${money(progress.paid)}</small>
       <small>ماندهٔ اعتباری ${money(progress.outstanding)}</small>${editBadge}
     </span>`;
+  }
+
+  /** Keep the main order row compact even when a revised invoice is available. */
+  function orderItemsHtml(order) {
+    if (!order.invoice_amendment?.items?.length) return null;
+    const list = element("div");
+    list.className = "gp-compact-models";
+    for (const item of order.invoice_amendment.items) {
+      list.append(element("span", item.product + " × " + Number(item.qty).toLocaleString("fa-IR")));
+    }
+    return list.outerHTML;
   }
 
   /** Show proposed rows alongside the order snapshot used for dispatch and payment. */
@@ -56,7 +70,7 @@
     const order = typeof ORD !== "undefined" ? ORD.find(item => Number(item.id) === id) : null;
     if (order) order.settlement_progress = summary.settlement_progress;
     const shown = {id, settlement_progress: summary.settlement_progress, order_edit_review: order?.order_edit_review,
-      online_payment_label: order?.online_payment_label};
+      online_payment_label: order?.online_payment_label, online_payment_receipt: order?.online_payment_receipt};
     for (const node of document.querySelectorAll(`[data-settlement-order="${id}"]`)) {
       node.outerHTML = settlementHtml(shown, order && typeof detailPayBadge === "function" ? detailPayBadge(order.payment_status) : "");
     }
@@ -273,7 +287,8 @@
     const original = pending?.status === "pending" ? pending : data.amendment_current;
     const terms = data.amendment_mixed_terms;
     const initial = terms ? {...original, settlement: terms, total: Object.values(terms).reduce((a, b) => a + b, 0)} : original;
-    const rows = group(editor, "gp-amendment-items");
+    const inline = requests.classList.contains?.("gp-preorder-edit");
+    const rows = inline ? orderComparisonTable(editor) : group(editor, "gp-amendment-items");
     const preview = group(editor, "gp-amendment-invoice");
     preview.append(element("h4", "پیش‌نمایش فاکتور پیشنهادی"));
     const invoiceItems = element("ul");
@@ -283,15 +298,16 @@
     const items = new Map();
     const add = (row, originalIndex) => {
       const before = data.amendment_current.items[originalIndex];
-      const item = element("details");
-      item.className = "gp-amendment-item";
+      const item = element(inline ? "tr" : "details");
+      if (!inline) item.className = "gp-amendment-item";
       const summary = element("summary");
       const name = element("strong");
       const caption = element("small");
       summary.append(name, caption);
-      item.append(summary);
       rows.append(item);
-      const line = group(item, "gp-followup-fields gp-amendment-item-fields");
+      const line = element("div");
+      line.className = "gp-followup-fields gp-amendment-item-fields";
+      if (!inline) item.append(summary, line);
       const models = new Set(data.amendment_models ?? []);
       const options = Object.fromEntries(Array.from(models, model => [model, model]));
       if (before?.product && !models.has(before.product)) {
@@ -320,7 +336,7 @@
         caption.textContent = values.join(" · ");
         comparison.textContent = "فعلی و پیشنهادی: " + caption.textContent;
       };
-      line.addEventListener("input", () => {
+      item.addEventListener("input", () => {
         updateSummary();
         updateInvoice(true);
       });
@@ -332,24 +348,35 @@
             type: type.value, original_index: originalIndex,
             switch: product.value === before?.product ? before.switch : ""};
         } catch (error) {
-          item.open = true;
-          summary.focus();
+          if (!inline) item.open = true;
+          (inline ? product : summary).focus();
           throw error;
         }
       };
       items.set(item, {read, product, quantity, unit});
-      line.append(button("حذف قلم", () => {
+      const remove = button("حذف قلم", () => {
         const next = item.nextElementSibling ?? item.previousElementSibling;
         items.delete(item);
         item.remove();
         updateInvoice(true);
-        (next?.querySelector("summary") ?? addItem).focus();
-      }));
+        (next?.querySelector(inline ? "select" : "summary") ?? addItem).focus();
+      });
+      if (inline) {
+        const model = item.insertCell();
+        model.append(product.parentElement);
+        const options = element("details");
+        options.append(element("summary", "نوع خرید و حذف"), type.parentElement, remove);
+        model.append(options);
+        item.insertCell().textContent = before ? count(before.quantity) : "—";
+        item.insertCell().append(quantity.parentElement);
+        item.insertCell().textContent = before ? money(before.unit) : "—";
+        item.insertCell().append(unit.parentElement);
+      } else line.append(remove);
       return item;
     };
     const addItem = button("افزودن قلم", () => {
       const item = add({}, null);
-      item.open = true;
+      if (!inline) item.open = true;
       item.querySelector("select").focus();
       updateInvoice(true);
     });
@@ -454,7 +481,8 @@
   async function mount(root, id, activeSection) {
     window.gpOrderShippingReceipts?.mount(root, id);
     const overviewPanel = root?.querySelector('[data-od2-panel="overview"]');
-    if (overviewPanel && !overviewPanel.querySelector(".gp-order-amendment-summary") && typeof ORD !== "undefined") {
+    if (overviewPanel && !root.classList.contains?.("gp-preorder-detail") &&
+        !overviewPanel.querySelector(".gp-order-amendment-summary") && typeof ORD !== "undefined") {
       const order = ORD.find(item => Number(item.id) === Number(id));
       if (order?.invoice_amendment) overviewPanel.insertAdjacentHTML("beforeend", amendmentHtml(order));
     }
@@ -719,6 +747,9 @@
         }
         const edit = button(has("sales") ? "اصلاح سفارش" : "بررسی شرایط", () => {
           editing.hidden = !editing.hidden;
+          if (overview && editing.querySelector("[data-order-amendment-editor]")) {
+            overview.hidden = !editing.hidden;
+          }
           edit.setAttribute("aria-expanded", String(!editing.hidden));
         });
         edit.classList.add("gp-preorder-edit-button");
@@ -898,6 +929,20 @@
   let selectedOrder = null;
   const queueId = "gpPreorders";
 
+  /** Use the same column order for the comparison and editable invoice. */
+  function orderComparisonTable(parent) {
+    const host = group(parent, "gp-preorder-table-wrap");
+    const table = element("table");
+    const head = table.createTHead().insertRow();
+    for (const label of ["مدل دستگاه", "تعداد فعلی", "تعداد پیشنهادی", "قیمت واحد فعلی", "قیمت واحد پیشنهادی"]) {
+      const cell = element("th", label);
+      cell.scope = "col";
+      head.append(cell);
+    }
+    host.append(table);
+    return table.createTBody();
+  }
+
   /** Render a read-only selection and reuse the order editor for approval and corrections. */
   function showQueueOrder(detail, order) {
     detail.replaceChildren();
@@ -910,24 +955,37 @@
     const heading = element("h3", "سفارش " + (order.number || order.id));
     heading.tabIndex = -1;
     header.append(heading, element("p", order.customer_name));
-    group(header, "gp-preorder-decisions");
     const overview = group(detail, "gp-preorder-summary");
     overview.dataset.od2Panel = "overview";
-    const fields = [order.invoice_type, order.shipping_type,
-      Number(order.estimated_total) > 0 ? money(order.estimated_total) : ""].filter(Boolean);
+    const invoice = order.invoice_amendment;
+    const fields = [invoice?.invoice || order.invoice_type, invoice?.shipping || order.shipping_type].filter(Boolean);
     if (fields.length) overview.append(element("p", fields.join(" · ")));
     const items = order.purchase_items?.length ? order.purchase_items : order.items ?? [];
     if (items.length) {
-      const rows = element("ul");
-      for (const item of items) {
-        const row = element("li");
-        row.append(element("strong", item.product ?? item.name),
-          element("span", Number(item.qty).toLocaleString("fa-IR") + " عدد"),
-          element("span", money(item.unit_price ?? item.price ?? 0) + " / واحد"));
-        rows.append(row);
-      }
-      overview.append(rows);
+      overview.append(element("h4", "اقلام سفارش"));
+      const body = orderComparisonTable(overview);
+      const seen = new Set();
+      const appendLine = (before, after) => {
+        const row = body.insertRow();
+        const price = line => line ? money(line.unit_price ?? line.price ?? 0) : "—";
+        const quantity = line => line ? Number(line.qty).toLocaleString("fa-IR") : "—";
+        const name = after?.product ?? before?.product ?? before?.name;
+        for (const label of [name, quantity(before), quantity(after), price(before), price(after)]) {
+          row.insertCell().textContent = label;
+        }
+      };
+      (invoice?.items ?? items).forEach((after, position) => {
+        const index = Object.hasOwn(after, "original_index") ? after.original_index : position;
+        if (index !== null) seen.add(index);
+        appendLine(items[index], after);
+      });
+      items.forEach((before, index) => { if (!seen.has(index)) appendLine(before, null); });
     }
+    const baseTotal = Number(order.approved_total || order.estimated_total || 0);
+    const totals = group(overview, "gp-preorder-totals");
+    totals.append(element("span", "جمع فعلی " + money(baseTotal)),
+      element("strong", "جمع پیشنهادی " + money(invoice?.total ?? baseTotal)));
+    group(detail, "gp-preorder-decisions");
     const requests = group(detail, "gp-preorder-requests");
     requests.dataset.od2Panel = requestsSection;
     if (has("finance")) {
@@ -972,6 +1030,12 @@
       control.id = "gpPreordersButton";
       control.dataset.tab = queueId;
       control.setAttribute("aria-controls", queueId);
+      const icon = element("span", "⌛");
+      icon.className = "gp-menu-icon";
+      icon.setAttribute("aria-hidden", "true");
+      const label = element("span", approvalQueueLabel);
+      label.className = "gp-menu-text";
+      control.append(icon, label);
     }
     if (orderGroup && orderNav.parentElement === orderGroup) {
       if (control.parentElement !== orderNav) orderNav.append(control);
@@ -997,7 +1061,7 @@
       ordersPage.after(panel);
     }
     const orders = typeof ORD === "undefined" ? [] : ORD.filter(isPreorder).reverse();
-    control.textContent = "در انتظار تأیید (" + orders.length.toLocaleString("fa-IR") + ")";
+    control.lastElementChild.textContent = "در انتظار تأیید (" + orders.length.toLocaleString("fa-IR") + ")";
     if (panel.classList.contains("hidden")) return;
     const query = ascii(panel.querySelector("input").value.trim()).toLowerCase();
     const visible = orders.filter(order => ascii([order.number, order.customer_name].join(" ")).toLowerCase().includes(query));
@@ -1023,7 +1087,9 @@
         stage = "ارسال مجدد مشتری · در انتظار بررسی";
       }
       pick.append(element("strong", customer), element("span", stage));
-      if (Number(order.estimated_total) > 0) pick.append(element("small", money(order.estimated_total)));
+      const count = (order.invoice_amendment?.items ?? order.purchase_items ?? order.items ?? []).length;
+      const total = order.invoice_amendment?.total ?? order.estimated_total;
+      pick.append(element("small", count.toLocaleString("fa-IR") + " قلم · " + money(total ?? 0)));
       list.append(pick);
     }
     if (detail.dataset.orderId !== (selectedOrder === null ? "" : String(selectedOrder))) {
@@ -1056,6 +1122,6 @@
       }
     };
   }
-  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, amendmentHtml, renderPreorders,
+  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, orderItemsHtml, renderPreorders,
     showInOrderList: order => !isPreorder(order)};
 })();

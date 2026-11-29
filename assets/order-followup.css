@@ -44,15 +44,22 @@
 .gp-preorder-toolbar { justify-content: space-between; margin-block-end: 1rem; }
 .gp-preorder-toolbar h2, .gp-preorder-heading h3 { margin: 0; }
 .gp-preorder-toolbar input { width: min(100%, 19rem); margin: 0; }
-.gp-preorder-layout { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2.8fr); gap: 1rem; align-items: start; }
+.gp-preorder-layout { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(0, 2.8fr); gap: 1rem; align-items: start; }
 .gp-preorder-list, .gp-preorder-detail, .gp-preorder-requests, .gp-preorder-edit { display: grid; gap: .65rem; min-width: 0; }
 .gp-preorder-detail { padding: 1rem; background: white; border: 1px solid #dce5ef; border-radius: .8rem; }
 .gp-preorder-heading p, .gp-preorder-summary p { margin: .35rem 0; color: #45617c; }
 .gp-preorder-decisions:empty, .gp-preorder-edit[hidden], #gpPreorders > [role="status"]:empty { display: none; }
 .gp-preorder-decisions { margin-block: .65rem; }
 .gp-preorder-decisions .gp-preorder-edit-button { color: #743b0d; background: #fff1e2; border: 1px solid #edcaab; }
-.gp-preorder-summary ul { list-style: none; margin: .5rem 0; padding: 0; }
-.gp-preorder-summary li { display: flex; flex-wrap: wrap; gap: .75rem; padding: .55rem .1rem; border-block-start: 1px solid #e1e9f1; }
+.gp-preorder-table-wrap { overflow-x: auto; margin-block: .6rem; }
+.gp-preorder-table-wrap table { width: 100%; min-width: 31rem; border-collapse: collapse; text-align: start; }
+.gp-preorder-table-wrap th, .gp-preorder-table-wrap td { border-block-end: 1px solid #e1e9f1; padding: .65rem .5rem; }
+.gp-preorder-table-wrap th { background: #f1f6fb; white-space: nowrap; }
+.gp-preorder-table-wrap td:nth-child(2), .gp-preorder-table-wrap td:nth-child(4) { color: #546b81; }
+.gp-preorder-table-wrap td > .gp-followup-field > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.gp-preorder-totals, .gp-compact-models { display: flex; flex-wrap: wrap; gap: .55rem 1rem; }
+.gp-preorder-totals { border-block-start: 1px solid #e1e9f1; padding-top: .75rem; }
+.gp-compact-models span { display: inline-block; }
 .gp-preorder-row {
   display: grid;
   gap: .35rem;

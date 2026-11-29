@@ -101,7 +101,7 @@ try{
   document.querySelector('.od2-serials summary').click();
   check(document.querySelector('.od2-serials').open,'serial disclosure works');
   document.querySelector('[data-od2-tab="payment"]').click();
-  check(document.querySelector('[data-od2-panel="payment"]').textContent.includes('1234567890123456'),'cheque fields');
+  check($('orderDetailBody').querySelector('[data-od2-panel="payment"]').textContent.includes('1234567890123456'),'cheque fields');
   const imageButton=document.querySelector('[data-od2-image]');
   imageButton.focus();imageButton.click();
   check(!!$('od2ImageDialog'),'image opens');
@@ -126,7 +126,7 @@ try{
   check(!$('gpOrderAlertsList').querySelector('button'),'no preorder in bell');
   $('gpOrderAlertsDialog').close();
   window.gpOrderFollowup.renderPreorders();
-  check($('gpPreordersButton').textContent.startsWith('در انتظار تأیید'),'approval queue label');
+  check($('gpPreordersButton').textContent.includes('⌛')&&$('gpPreordersButton').textContent.includes('در انتظار تأیید'),'approval queue label and hourglass');
   check($('gpPreordersButton').parentElement===$('gpOrders').querySelector('.nav-submenu'),'queue is nested under orders');
   check(!window.gpOrderFollowup.showInOrderList(ORD[0]),'pending customer order omitted from ordinary orders');
   $('gpPreordersButton').click();
@@ -142,6 +142,7 @@ try{
   queueSearch.dispatchEvent(new Event('input'));
   await new Promise(resolve=>setTimeout(resolve,0));
   const queue=$('gpPreorders');
+  check(queue.querySelector('table').tHead.rows[0].cells.length===5,'queue uses the five-column PDF comparison');
   const editPanel=queue.querySelector('.gp-preorder-edit');
   check(queue.querySelector('.gp-preorder-row').getAttribute('aria-pressed')==='true'&&$('orderDetailOverlay').classList.contains('hidden'),'selection opens inline');
   check(editPanel.hidden,'correction options start closed');
@@ -173,9 +174,15 @@ try{
       ],
     },
   };
+  window.gpOrderFollowup.renderPreorders();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  queue.querySelector('.gp-preorder-edit-button').click();
+  const inlineEditor=queue.querySelector('[data-order-amendment-editor]');
+  check(inlineEditor.querySelector('tbody tr').cells.length===5&&inlineEditor.querySelector('tbody select').value==='I90','editable invoice uses the PDF columns');
+  show('orders');
   openOrderDetails(1,'requests');
   await new Promise(resolve=>setTimeout(resolve,0));
-  const editor=document.querySelector('[data-order-amendment-editor]');
+  const editor=$('orderDetailBody').querySelector('[data-order-amendment-editor]');
   const itemRows=editor.querySelectorAll('.gp-amendment-item');
   check(editor.open&&itemRows.length===2&&Array.from(itemRows).every(item=>!item.open),'all item summaries visible');
   check(!itemRows[0].textContent.includes('ایران‌کیش')&&!itemRows[0].textContent.includes('سوییچ'),'switch omitted from editor');
@@ -212,20 +219,23 @@ try{
   role='prep';openOrderDetails(1,'payment');
   check(!document.querySelector('[data-od2-tab="requests"]'),'requests restricted to staff roles');
   check(!document.querySelector('[data-od2-image]'),'non finance image hidden');
-  check(!document.querySelector('[data-od2-panel="payment"]').textContent.includes('1234567890123456'),'non finance details hidden');
+  check(!$('orderDetailBody').querySelector('[data-od2-panel="payment"]').textContent.includes('1234567890123456'),'non finance details hidden');
   closeOrderDetails();role='finance';
   const saved=ORD[0].settlement_details;ORD[0].settlement_details={};
   openOrderDetails(1,'payment');
-  check(document.querySelector('[data-od2-panel="payment"]').textContent.includes('تصویری در اطلاعات پرداخت'),'empty evidence state');
+  check($('orderDetailBody').querySelector('[data-od2-panel="payment"]').textContent.includes('تصویری در اطلاعات پرداخت'),'empty evidence state');
   closeOrderDetails();ORD[0].settlement_details=saved;
   check(JSON.stringify(ORD)===before,'read only order data');
   ORD[0].invoice_amendment={label:'فاکتور پیشنهادی',total:600,items:[{product:'Replacement',qty:1,unit_price:600}]};
   ORD[0].online_payment_label='پرداخت آنلاین';
-  check(window.gpOrderFollowup.settlementHtml(ORD[0],'تسویه کامل').includes('پرداخت آنلاین'),'gateway is distinct in the settlement column');
+  ORD[0].online_payment_receipt={status:'پرداخت موفق',reference:'FIXTURE-123',amount:600};
+  check(window.gpOrderFollowup.settlementHtml(ORD[0],'تسویه کامل').includes('FIXTURE-123'),'gateway reference is visible in the settlement column');
+  const shortModels=window.gpOrderFollowup.orderItemsHtml(ORD[0]);
+  check(shortModels.includes('Replacement')&&!shortModels.includes('فاکتور پیشنهادی'),'models stay compact');
   openOrderDetails(1,'overview');
   check(document.querySelector('.gp-order-amendment-summary').textContent.includes('Replacement'),'proposal displayed in order overview');
   closeOrderDetails();
-  delete ORD[0].invoice_amendment;delete ORD[0].online_payment_label;
+  delete ORD[0].invoice_amendment;delete ORD[0].online_payment_label;delete ORD[0].online_payment_receipt;
   openOrderDetails(1,'payment');
   const drawer=document.querySelector('.od2-drawer');
   check(drawer.getBoundingClientRect().right<=innerWidth+1&&drawer.getBoundingClientRect().left>=-1,'drawer in viewport');
