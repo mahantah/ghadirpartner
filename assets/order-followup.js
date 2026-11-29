@@ -185,7 +185,7 @@
     return input;
   }
 
-  function mountAmendment(requests, data, send, safe) {
+  function mountAmendment(requests, data, send, safe, onChange) {
     if (!data.can_propose_amendment && !data.amendment) return;
     const panel = section(requests, "اصلاحیهٔ سفارش مشتری");
     const message = element("p");
@@ -240,7 +240,7 @@
           basis: data.amendment_basis, settlement: {...settlement, wallet_amount: 0},
         });
         panel.remove();
-        mountAmendment(requests, response, send, safe);
+        mountAmendment(requests, response, send, safe, onChange);
         const refreshed = requests.querySelector("[data-amendment-status]");
         if (refreshed) refreshed.textContent = "مجوز مالی ثبت شد. اکنون می‌توانید اصلاحیه را تنظیم کنید.";
       })));
@@ -250,7 +250,7 @@
     const editor = element("details");
     editor.append(element("summary", pending?.status === "pending" ? "ویرایش نسخهٔ پیشنهادی" : "ویرایش اقلام و سفارش"));
     editor.dataset.orderAmendmentEditor = "";
-    editor.open = Boolean(data.can_approve);
+    editor.open = Boolean(data.can_approve) || requests.classList.contains?.("gp-preorder-edit");
     panel.append(editor);
     const original = pending?.status === "pending" ? pending : data.amendment_current;
     const terms = data.amendment_mixed_terms;
@@ -354,8 +354,9 @@
         request_id: retry.key, basis: data.amendment_basis, note: note.value, proposal,
       });
       panel.remove();
-      mountAmendment(requests, response, send, safe);
+      mountAmendment(requests, response, send, safe, onChange);
       if (typeof refresh === "function") await refresh();
+      onChange?.();
       await updateAlerts();
     })), saveStatus);
   }
@@ -373,6 +374,7 @@
     window.gpOrderShippingReceipts?.mount(root, id);
     if (!root || !allowed() || root.querySelector("[data-order-followup-mounted]")) return;
     const overview = root.querySelector('[data-od2-panel="overview"]');
+    const inline = root.classList.contains?.("gp-preorder-detail");
     const requests = root.querySelector(`[data-od2-panel="${requestsSection}"]`) || overview || element("div");
     const payment = root.querySelector('[data-od2-panel="payment"]') || requests;
     if (!overview) {
@@ -385,7 +387,7 @@
     correction.dataset.orderFollowupMounted = "";
     const credit = has("finance") ? section(payment, "بررسی فیش‌ها") : null;
     if (credit) credit.tabIndex = -1;
-    if (credit && overview) payment.prepend(credit);
+    if (credit && overview && !inline) payment.prepend(credit);
     const status = element("p");
     const paymentStatus = credit ? element("p") : null;
     if (paymentStatus) {
@@ -451,7 +453,14 @@
           edit.append(control);
         }
       }
-      mountAmendment(requests, data, send, safe);
+      const editing = inline ? group(requests, "gp-preorder-edit") : requests;
+      if (inline) editing.hidden = true;
+      const reloadQueueOrder = () => {
+        if (!inline || !root.contains(correction)) return;
+        delete root.dataset.orderId;
+        renderPreorders();
+      };
+      mountAmendment(editing, data, send, safe, reloadQueueOrder);
       if (amendmentToOpen === Number(id)) {
         amendmentToOpen = null;
         const editor = requests.querySelector("[data-order-amendment-editor]");
@@ -469,10 +478,18 @@
       const approve = async () => {
         await request("/api/customer-order/approve", {id: Number(id), total: data.estimated_total});
         agentReturnForm?.remove();
-        if (typeof window.closeOrderDetails === "function") window.closeOrderDetails();
+        if (!inline && typeof window.closeOrderDetails === "function") window.closeOrderDetails();
         if (typeof refresh === "function") await refresh();
         renderPreorders();
         if (typeof toast === "function") toast("سفارش تأیید شد و به سفارش‌ها منتقل شد.");
+      };
+      const decisions = inline ? root.querySelector(".gp-preorder-decisions") : null;
+      const approveButton = (target, label) => {
+        const control = button(inline ? "تأیید سفارش" : label, safe(status, approve));
+        if (decisions) {
+          control.dataset.gpQueueApprove = "";
+          decisions.prepend(control);
+        } else target.append(control);
       };
       if (agentReview) {
         correction.querySelector("h4").textContent = "تسویهٔ عامل فروش";
@@ -485,7 +502,7 @@
       } else {
         if (canApprove) {
           correction.querySelector("h4").textContent = "تصمیم درباره سفارش";
-          correction.append(button("تأیید کل سفارش", safe(status, approve)));
+          approveButton(correction, "تأیید کل سفارش");
         }
         if (review?.reason) correction.append(element("p", review.reason));
         if (review?.status === "requested") {
@@ -505,6 +522,7 @@
 
       function renderAgentStep(summary) {
         if (!agentStep) return;
+        if (decisions) decisions.querySelector("[data-gp-queue-approve]")?.remove();
         agentStep.replaceChildren();
         agentAmounts.replaceChildren();
         for (const [part, label] of Object.entries(settlementParts)) {
@@ -525,19 +543,20 @@
           if (credit) {
             agentStep.append(button("بررسی واریز", () => {
               root.querySelector('[data-od2-tab="payment"]')?.click();
+              if (inline) payment.open = true;
               credit.focus();
             }));
           }
         } else if (summary.agent_final_review) {
           updateStep("ready", "آمادهٔ تأیید نهایی", "مشتری سفارش را دوباره ارسال کرده است.");
           if (has("sales") && summary.amendment?.status !== "pending") {
-            agentStep.append(button("تأیید نهایی سفارش", safe(status, approve)));
+            approveButton(agentStep, "تأیید نهایی سفارش");
           }
         } else if (summary.correction?.status === "requested") {
           updateStep("pending", "در انتظار ارسال مشتری", "شرایط تسویه برای مشتری ارسال شد.");
         } else if (summary.can_return) {
           updateStep("pending", "در انتظار تصمیم شرکت", "اقلام و شرایط تسویه را بررسی کنید.");
-          if (canApprove) agentStep.append(button("تأیید کل سفارش", safe(status, approve)));
+          if (canApprove) approveButton(agentStep, "تأیید کل سفارش");
         } else if (summary.correction?.status === "resubmitted") {
           updateStep("ready", "شرایط تسویه ثبت شده است", "");
         } else {
@@ -552,7 +571,7 @@
           ? (review?.status === "resubmitted" ? "تغییر شرایط تسویه" : "بررسی شرایط و ارسال")
           : "ارسال درخواست اصلاح به مشتری";
         form.append(element("summary", caption));
-        correction.append(form);
+        (inline ? editing : correction).append(form);
         const fields = group(form, "gp-followup-fields");
         let approvedTerms = data.amendment_mixed_terms;
         const amounts = agentReview ? Object.entries(settlementParts)
@@ -585,6 +604,7 @@
               status.textContent = "درخواست اصلاح ارسال شد. در انتظار ارسال مجدد مشتری.";
             }
             if (typeof refresh === "function") await refresh();
+            reloadQueueOrder();
             await updateAlerts();
           })));
         }
@@ -605,6 +625,19 @@
           actions.prepend(approval);
           showApproval();
         }
+      }
+      if (decisions && editing.childElementCount) {
+        if (!editing.querySelector("[data-order-amendment-editor]")) {
+          const correctionForm = editing.querySelector("details");
+          if (correctionForm) correctionForm.open = true;
+        }
+        const edit = button(has("sales") ? "اصلاح سفارش" : "بررسی شرایط", () => {
+          editing.hidden = !editing.hidden;
+          edit.setAttribute("aria-expanded", String(!editing.hidden));
+        });
+        edit.classList.add("gp-preorder-edit-button");
+        edit.setAttribute("aria-expanded", "false");
+        decisions.append(edit);
       }
       if (!overview && activeSection === requestsSection) requests.scrollIntoView({block: "nearest"});
       if (!credit) return;
@@ -776,58 +809,116 @@
       ["", "customer"].includes(order.source ?? "") && Object.hasOwn(preorderStatus, order.approval_status);
   }
 
-  /** Refresh the queue from the same order snapshot used by the Orders page. */
-  function renderPreorders() {
-    const host = document.getElementById("orders");
-    if (!host) return;
-    const visible = allowed();
-    let controls = host.querySelector(".gp-preorder-nav");
-    let panel = host.querySelector("#gpPreorders");
-    if (!visible) {
-      controls?.remove();
-      panel?.remove();
-      host.classList.remove("gp-preorders-open");
+  let selectedOrder = null;
+  const queueId = "gpPreorders";
+
+  /** Render a read-only selection and reuse the order editor for approval and corrections. */
+  function showQueueOrder(detail, order) {
+    detail.replaceChildren();
+    detail.dataset.orderId = order ? String(order.id) : "";
+    if (!order) {
+      detail.append(element("p", "سفارشی برای نمایش وجود ندارد."));
       return;
     }
+    const header = group(detail, "gp-preorder-heading");
+    const heading = element("h3", "سفارش " + (order.number || order.id));
+    heading.tabIndex = -1;
+    header.append(heading, element("p", order.customer_name));
+    group(header, "gp-preorder-decisions");
+    const overview = group(detail, "gp-preorder-summary");
+    overview.dataset.od2Panel = "overview";
+    const fields = [order.invoice_type, order.shipping_type,
+      Number(order.estimated_total) > 0 ? money(order.estimated_total) : ""].filter(Boolean);
+    if (fields.length) overview.append(element("p", fields.join(" · ")));
+    const items = order.purchase_items?.length ? order.purchase_items : order.items ?? [];
+    if (items.length) {
+      const rows = element("ul");
+      for (const item of items) {
+        const row = element("li");
+        row.append(element("strong", item.product ?? item.name),
+          element("span", Number(item.qty).toLocaleString("fa-IR") + " عدد"),
+          element("span", money(item.unit_price ?? item.price ?? 0) + " / واحد"));
+        rows.append(row);
+      }
+      overview.append(rows);
+    }
+    const requests = group(detail, "gp-preorder-requests");
+    requests.dataset.od2Panel = requestsSection;
+    if (has("finance")) {
+      const payment = element("details");
+      payment.dataset.od2Panel = "payment";
+      payment.append(element("summary", "پرداخت و مدارک"));
+      detail.append(payment);
+    }
+    mount(detail, order.id, requestsSection);
+  }
+
+  /** Refresh the separate menu page from the same order snapshot as the Orders list. */
+  function renderPreorders() {
+    const ordersPage = document.getElementById("orders");
+    const orderNav = document.querySelector(".topnav #gpOrders") ?? document.querySelector('.topnav [data-tab="orders"]');
+    if (!ordersPage || !orderNav) return;
+    let control = document.getElementById("gpPreordersButton");
+    let panel = document.getElementById(queueId);
+    if (!allowed()) {
+      control?.remove();
+      panel?.remove();
+      selectedOrder = null;
+      return;
+    }
+    if (!control) {
+      control = button(approvalQueueLabel, async () => {
+        if (!allowed()) return;
+        show(queueId);
+        renderPreorders();
+        if (typeof setSidebar === "function") setSidebar(false);
+        try { if (typeof refresh === "function") await refresh(); }
+        catch (error) { panel.querySelector("[role='status']").textContent = error.message; }
+      });
+      control.id = "gpPreordersButton";
+      control.dataset.tab = queueId;
+      control.setAttribute("aria-controls", queueId);
+      orderNav.after(control);
+    }
     if (!panel) {
-      controls = element("nav");
-      controls.className = "gp-preorder-nav";
-      controls.setAttribute("aria-label", "نمای سفارش‌ها");
       panel = element("section");
-      panel.id = "gpPreorders";
-      panel.hidden = true;
-      panel.setAttribute("aria-label", approvalQueueLabel);
-      const orders = button("سفارش‌ها", () => select(false));
+      panel.id = queueId;
+      panel.className = "tab hidden";
+      const header = group(panel, "gp-preorder-toolbar");
+      header.append(element("h2", approvalQueueLabel));
+      const search = element("input");
+      search.type = "search";
+      search.placeholder = "شماره سفارش یا نام مشتری";
+      search.setAttribute("aria-label", "جست‌وجوی سفارش");
+      search.addEventListener("input", renderPreorders);
+      header.append(search);
       const message = element("p");
       message.setAttribute("role", "status");
-      controls.append(message);
-      const preorders = button(approvalQueueLabel, async () => {
-        select(true);
-        message.textContent = "";
-        try { if (typeof refresh === "function") await refresh(); }
-        catch (error) { message.textContent = error.message; }
-      });
-      preorders.id = "gpPreordersButton";
-      preorders.setAttribute("aria-controls", panel.id);
-      function select(show) {
-        orders.setAttribute("aria-pressed", String(!show));
-        preorders.setAttribute("aria-pressed", String(show));
-        panel.hidden = !show;
-        host.classList.toggle("gp-preorders-open", show);
-      }
-      controls.prepend(orders, preorders);
-      host.prepend(controls, panel);
-      select(false);
+      panel.append(message);
+      const layout = group(panel, "gp-preorder-layout");
+      group(layout, "gp-preorder-list");
+      group(layout, "gp-preorder-detail");
+      ordersPage.after(panel);
     }
     const orders = typeof ORD === "undefined" ? [] : ORD.filter(isPreorder).reverse();
-    controls.querySelector("#gpPreordersButton").textContent =
-      approvalQueueLabel + " (" + orders.length.toLocaleString("fa-IR") + ")";
-    panel.replaceChildren();
-    if (!orders.length) panel.append(element("p", "سفارشی در انتظار تأیید نیست."));
-    for (const order of orders) {
-      const row = element("article");
-      row.className = "gp-preorder-row";
-      const details = element("div");
+    control.textContent = "در انتظار تأیید (" + orders.length.toLocaleString("fa-IR") + ")";
+    if (panel.classList.contains("hidden")) return;
+    const query = ascii(panel.querySelector("input").value.trim()).toLowerCase();
+    const visible = orders.filter(order => ascii([order.number, order.customer_name].join(" ")).toLowerCase().includes(query));
+    if (!visible.some(order => Number(order.id) === selectedOrder)) {
+      selectedOrder = visible.length ? Number(visible[0].id) : null;
+    }
+    const list = panel.querySelector(".gp-preorder-list");
+    const detail = panel.querySelector(".gp-preorder-detail");
+    list.replaceChildren();
+    for (const order of visible) {
+      const pick = button("", () => {
+        selectedOrder = Number(order.id);
+        renderPreorders();
+        detail.querySelector("h3")?.focus();
+      });
+      pick.className = "gp-preorder-row";
+      pick.setAttribute("aria-pressed", String(Number(order.id) === selectedOrder));
       const customer = [order.number, order.customer_name].filter(Boolean).join(" · ");
       const amendment = Object.values(order.amendments ?? {}).at(-1);
       let stage = preorderStatus[order.approval_status];
@@ -835,16 +926,20 @@
       else if (order.customer_correction?.status === "resubmitted" && order.approval_status === "در انتظار تأیید") {
         stage = "ارسال مجدد مشتری · در انتظار بررسی";
       }
-      details.append(element("strong", customer), element("p", stage));
-      if (Number(order.estimated_total) > 0) details.append(element("small", money(order.estimated_total)));
-      const status = element("p");
-      status.setAttribute("role", "status");
-      row.append(details, button("بررسی سفارش", async () => {
-        try { await window.openOrderDetails(Number(order.id), requestsSection); }
-        catch (error) { status.textContent = error.message; }
-      }), status);
-      panel.append(row);
+      pick.append(element("strong", customer), element("span", stage));
+      if (Number(order.estimated_total) > 0) pick.append(element("small", money(order.estimated_total)));
+      list.append(pick);
     }
+    if (detail.dataset.orderId !== (selectedOrder === null ? "" : String(selectedOrder))) {
+      showQueueOrder(detail, visible.find(order => Number(order.id) === selectedOrder));
+    }
+  }
+
+  if (typeof window.canViewTab === "function") {
+    const canView = window.canViewTab;
+    window.canViewTab = function (tab) {
+      return tab === queueId ? allowed() : canView.apply(this, arguments);
+    };
   }
   const legacyEdit = window.openOrderEdit;
   if (typeof legacyEdit === "function") {
