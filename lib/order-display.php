@@ -8,18 +8,20 @@ final class GpOrderDisplay
     public static function decorate(array $order): array
     {
         $history = $order['amendments'] ?? [];
-        $proposal = $history ? end($history) : null;
+        $proposal = self::visibleAmendment($history);
         if (in_array($proposal['status'] ?? '', ['pending', 'accepted'], true)) {
             $order['invoice_amendment'] = [
                 'status' => $proposal['status'],
                 'label' => $proposal['status'] === 'accepted'
                     ? 'اصلاحیه پذیرفته‌شده توسط مشتری' : 'فاکتور پیشنهادی · در انتظار پاسخ مشتری',
                 'total' => $proposal['total'],
+                'invoice' => (string) ($proposal['invoice'] ?? ''),
+                'shipping' => (string) ($proposal['shipping'] ?? ''),
                 'items' => array_map(static function (array $line): array {
                     return [
                         'product' => $line['product'], 'qty' => $line['quantity'], 'unit_price' => $line['unit'],
                         'line_total' => $line['quantity'] * $line['unit'],
-                    ];
+                    ] + (array_key_exists('original_index', $line) ? ['original_index' => $line['original_index']] : []);
                 }, $proposal['items']),
             ];
         }
@@ -33,8 +35,25 @@ final class GpOrderDisplay
                 || !empty($order['credit_checkout']['wallet_reserved']);
             $order['online_payment_label'] = $mixed ? 'ترکیبی شامل پرداخت آنلاین' : 'پرداخت آنلاین';
             $order['payment_method_label'] = $order['online_payment_label'];
+            $order['online_payment_receipt'] = [
+                'status' => 'پرداخت موفق',
+                'reference' => (string) $receipt['reference'],
+                'amount' => $online,
+                'at' => (string) ($receipt['at'] ?? ''),
+            ];
         }
         return $order;
+    }
+
+    /** Keep showing the last accepted revision if a newer proposal was rejected. */
+    private static function visibleAmendment(array $history): ?array
+    {
+        $latest = $history ? end($history) : null;
+        if (($latest['status'] ?? '') === 'pending') return $latest;
+        foreach (array_reverse($history) as $proposal) {
+            if (($proposal['status'] ?? '') === 'accepted') return $proposal;
+        }
+        return null;
     }
 
     /** Format the existing authenticated customer order list for older app versions. */
@@ -48,9 +67,7 @@ final class GpOrderDisplay
             $invoice = $view['invoice_amendment'] ?? null;
             if ($invoice !== null) {
                 // Keep the original payable fields for existing payment actions.
-                $view['items'] = array_map(static function (array $line) use ($invoice): array {
-                    return $line + ['price_label' => $invoice['label']];
-                }, $invoice['items']);
+                $view['items'] = $invoice['items'];
                 $view['purchase_items'] = $view['items'];
             }
             $orders[$index] = $view;

@@ -34,7 +34,7 @@ class NativeOrderPatchTest:
         )
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css?v=1">\n'
         styles = stage.stage_followup_styles(stylesheet + shipping + stylesheet + dock)
-        assert styles == stylesheet.replace("?v=3", "?v=11") + shipping + dock
+        assert styles == stylesheet.replace("?v=3", "?v=12") + shipping + dock
         assert stage.stage_followup_styles(styles) == styles
         customer = (
             "if($p==='/api/orders'&&$m==='GET'){$u=auth();out($orders);}\n"
@@ -47,6 +47,7 @@ class NativeOrderPatchTest:
         cards = stage.stage_customer_order_cards(portal)
         assert "r521Record(order.invoice_amendment)" in cards
         assert "r521Text(order.online_payment_label)" in cards
+        assert "r521Text(onlineReceipt.reference)" in cards
         assert stage.stage_customer_order_cards(cards) == cards
         drawer = (
             "  const sections=[['overview','خلاصه'],['history','تاریخچه']];\n"

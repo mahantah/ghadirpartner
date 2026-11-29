@@ -912,10 +912,11 @@ class CustomerPurchaseReportStage:
                 "let all=orderFiltered().filter(o=>window.gpOrderFollowup?.showInOrderList(o)??true),",
             )
         items = "${itemSummary(o)}"
+        orders = orders.replace(items + "${window.gpOrderFollowup?.amendmentHtml(o)??''}", items, 1)
         orders = self._insert(
             orders,
             items,
-            items + "${window.gpOrderFollowup?.amendmentHtml(o)??''}",
+            "${window.gpOrderFollowup?.orderItemsHtml(o)??itemSummary(o)}",
         )
         app = prefix + marker + self._insert(orders, row, new_row) + end + suffix
         app = self._insert(
@@ -953,7 +954,7 @@ class CustomerPurchaseReportStage:
     def stage_customer_order_cards(self, web: str) -> str:
         """Show the amendment total and verified channel in the customer's order card."""
         anchor = 'if (line)\n                card.append(this.detailLine("اقلام سفارش", line));'
-        return self._insert(
+        web = self._insert(
             web,
             anchor,
             anchor + '\n            const proposedInvoice = r521Record(order.invoice_amendment);'
@@ -961,6 +962,14 @@ class CustomerPurchaseReportStage:
             '\n                card.append(this.detailLine(r521Text(proposedInvoice.label), r521Money(proposedInvoice.total)));'
             '\n            if (order.online_payment_label)'
             '\n                card.append(this.detailLine("روش پرداخت", r521Text(order.online_payment_label)));',
+        )
+        receipt = 'card.append(this.detailLine("روش پرداخت", r521Text(order.online_payment_label)));'
+        return self._insert(
+            web,
+            receipt,
+            receipt + '\n            const onlineReceipt = r521Record(order.online_payment_receipt);'
+            '\n            if (onlineReceipt.reference)'
+            '\n                card.append(this.detailLine("کد پیگیری ایران‌کیش", r521Text(onlineReceipt.reference)));',
         )
 
     def stage_staff_order_edit(self, index: str) -> str:
@@ -1014,8 +1023,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=20"></script>'
-        for previous_version in range(1, 20):
+        script = '<script defer src="/assets/order-followup.js?v=21"></script>'
+        for previous_version in range(1, 21):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -1063,10 +1072,10 @@ class CustomerPurchaseReportStage:
     def stage_followup_styles(self, app: str) -> str:
         """Replace the known legacy links and load each stylesheet exactly once."""
         shipping = '<link rel="stylesheet" href="/assets/order-shipping-receipts.css?v=1">'
-        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=11">'
+        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=12">'
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css'
         app = re.sub(
-            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|1[01])">\r?\n?',
+            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|1[0-2])">\r?\n?',
             "",
             app,
         )

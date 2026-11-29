@@ -115,6 +115,7 @@ $online['irankish_order_payment'] = ['amount' => 800];
 $assert(!isset(GpOrderDisplay::decorate($online)['online_payment_label']), 'An unpaid checkout must not be presented as an online payment.');
 $online['irankish_order_payment']['receipt'] = ['amount' => 800, 'reference' => 'FIXTURE-RECEIPT'];
 $assert(GpOrderDisplay::decorate($online)['payment_method_label'] === 'پرداخت آنلاین', 'The confirmed gateway channel must be explicit.');
+$assert(GpOrderDisplay::decorate($online)['online_payment_receipt']['reference'] === 'FIXTURE-RECEIPT', 'Existing receipts must expose the gateway reference.');
 $online['native_settlement']['cash_amount'] = 900;
 $assert(GpOrderDisplay::decorate($online)['payment_method_label'] === 'ترکیبی شامل پرداخت آنلاین', 'Split payment must retain its other components.');
 $assert($proposal['difference'] === -200, 'The shipped order may receive a separate price adjustment.');
@@ -123,6 +124,9 @@ $denied(static function () use ($review, &$shipped, $now) {
     $review->decide($shipped, 'old-version', 'accepted', $now);
 }, 409);
 $assert($review->decide($shipped, $proposal['id'], 'accepted', $now)['status'] === 'accepted', 'Customer acceptance must be recorded.');
+$older = $shipped;
+$older['amendments']['later-rejection'] = ['status' => 'rejected'];
+$assert(GpOrderDisplay::decorate($older)['invoice_amendment']['total'] === 600, 'A rejected revision must not hide the previously accepted invoice.');
 $assert($workflow->alerts(['orders' => [$shipped]], true, true)['items'][0]['kind'] === 'amendment_accepted', 'Accepted amendment must be queued.');
 $review->check($shipped, $proposal['id'], 'finance', $now);
 $assert($workflow->alerts(['orders' => [$shipped]], true, false)['count'] === 0, 'Finance review must close only its own work.');
