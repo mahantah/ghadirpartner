@@ -34,8 +34,19 @@ class NativeOrderPatchTest:
         )
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css?v=1">\n'
         styles = stage.stage_followup_styles(stylesheet + shipping + stylesheet + dock)
-        assert styles == stylesheet.replace("?v=3", "?v=4") + shipping + dock
+        assert styles == stylesheet.replace("?v=3", "?v=5") + shipping + dock
         assert stage.stage_followup_styles(styles) == styles
+        drawer = (
+            "  const sections=[['overview','خلاصه'],['history','تاریخچه']];\n"
+            "  const panels={history:()=>gpOdHistoryHtml(o)};\n"
+            """scope.querySelectorAll('button:not([disabled]),a[href],summary,[tabindex="0"]')].filter(el=>!el.closest('[hidden]'));\n"""
+            "  const ship=shipHistory(o),panels=gpOdList(o.panels).length?o.panels:(o.psp?[o.psp]:[]);\n"
+            "    gpOdField('وضعیت سفارش',o.status)+gpOdField('زمان ارسال',gpOdDate(ship&&ship.at),true)"
+        )
+        staged_drawer = stage.stage_order_details_requests(drawer)
+        assert staged_drawer.count("sections.splice(-1,0,requests);") == 1
+        assert staged_drawer.count("تاریخ پیشنهادی ارسال مشتری") == 1
+        assert stage.stage_order_details_requests(staged_drawer) == staged_drawer
         fixture = (
             "<?php\n"
             "if($p==='/api/orders/edit'&&$m==='POST'){\n"

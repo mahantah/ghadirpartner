@@ -95,9 +95,14 @@ function gpOdShippingHtml(o,c){
   const snapshot=gpOdText(o.shipping_address)||[d.province,d.city,d.address].map(gpOdText).filter(Boolean).join(' - ');
   const current=[c.province,c.city,c.address].map(gpOdText).filter(Boolean).join(' - ');
   const ship=shipHistory(o),panels=gpOdList(o.panels).length?o.panels:(o.psp?[o.psp]:[]);
+  // Checkout already stores a Jalali date. Localize its digits without reparsing it.
+  const suggestedDate=typeof o.suggested_shipping_date==='string'
+    ? o.suggested_shipping_date.replace(/[0-9]/g,digit=>Number(digit).toLocaleString('fa-IR'))
+    : '';
   return '<div class="od2-grid">'+gpOdCard('نشانی و ارسال',gpOdFields(
     gpOdField('عنوان نشانی انتخاب‌شده',d.title)+gpOdField(snapshot?'نشانی ثبت‌شده سفارش':'نشانی فعلی پرونده مشتری',snapshot||current)+
     gpOdField('کدپستی سفارش',d.postal_code)+gpOdField('روش ارسال',o.shipping_type)+
+    gpOdField('تاریخ پیشنهادی ارسال مشتری',suggestedDate)+
     gpOdField('وضعیت سفارش',o.status)+gpOdField('زمان ارسال',gpOdDate(ship&&ship.at),true)+
     gpOdField('کد مرسوله',o.tracking_code)+(o.shipping_type==='پیک'?gpOdField('نام پیک',o.courier_name)+gpOdField('شماره تماس پیک',o.courier_phone):'')+gpOdField('ثبت در پنل',panels.map(gpOdText).join('، '))
   ))+gpOdCard('فرستنده و سایر اطلاعات',gpOdFields(
@@ -137,11 +142,13 @@ function openOrderDetails(id,section='overview'){
   overlay.classList.add('od2-overlay');
   const drawer=root.parentElement;drawer.classList.add('od2-drawer');drawer.setAttribute('role','dialog');drawer.setAttribute('aria-modal','true');drawer.setAttribute('aria-labelledby','od2Title');drawer.tabIndex=-1;
   const sections=[['overview','خلاصه'],['items','اقلام و سریال‌ها'],['payment','پرداخت و مدارک'],['shipping','ارسال'],['history','تاریخچه']];
+  const requests=window.gpOrderFollowup?.requestsTab?.();
+  if(requests)sections.splice(-1,0,requests);
   root.innerHTML='<div class="od2-header"><div class="od2-heading"><span class="od2-eyebrow">جزئیات سفارش</span><h3 id="od2Title">'+gpOdEsc(o.number)+'</h3><p>'+gpOdEsc(o.customer_name||c.name)+'</p></div><div class="od2-header-actions"><a class="btn2" href="/pdf/order-details?id='+Number(o.id)+'" target="_blank" rel="noopener">دانلود PDF</a><button type="button" class="btnlight" data-od2-close aria-label="بستن جزئیات سفارش">بستن</button></div></div>'+
     '<div class="od2-summary"><div><span>وضعیت سفارش</span><strong>'+gpOdEsc(o.status)+'</strong></div><div><span>تسویه</span><strong>'+gpOdEsc(o.payment_status||'پرداخت نشده')+'</strong></div><div><span>تعداد دستگاه / کالا</span><strong>'+total.toLocaleString('fa-IR')+'</strong></div><div><span>'+a.label+'</span><strong>'+(a.value===null?'ثبت نشده':gpOdMoney(a.value))+'</strong></div></div>'+
     '<div class="od2-tabs" role="tablist" aria-label="بخش‌های جزئیات سفارش">'+sections.map(([key,label])=>'<button type="button" role="tab" id="od2-tab-'+key+'" aria-controls="od2-panel-'+key+'" aria-selected="false" data-od2-tab="'+key+'">'+label+'</button>').join('')+'</div>'+
     sections.map(([key,label])=>'<section role="tabpanel" id="od2-panel-'+key+'" aria-labelledby="od2-tab-'+key+'" data-od2-panel="'+key+'" tabindex="0" hidden>'+
-      ({overview:()=>gpOdOverviewHtml(o,c),items:()=>gpOdItemHtml(o),payment:()=>gpOdPaymentHtml(o),shipping:()=>gpOdShippingHtml(o,c),history:()=>gpOdHistoryHtml(o)})[key]()+'</section>').join('');
+      ({overview:()=>gpOdOverviewHtml(o,c),items:()=>gpOdItemHtml(o),payment:()=>gpOdPaymentHtml(o),shipping:()=>gpOdShippingHtml(o,c),requests:()=>'',history:()=>gpOdHistoryHtml(o)})[key]()+'</section>').join('');
   root.onclick=e=>{
     const tab=e.target.closest('[data-od2-tab]');if(tab){gpOdActivate(tab.dataset.od2Tab);return;}
     const jump=e.target.closest('[data-od2-jump]');if(jump){
@@ -154,6 +161,7 @@ function openOrderDetails(id,section='overview'){
   };
   root.querySelectorAll('img[data-od2-preview]').forEach(img=>img.addEventListener('error',()=>{const figure=img.closest('figure');figure.innerHTML='<p class="od2-empty">تصویر ذخیره‌شده قابل خواندن نیست؛ از مشتری نسخه سالم دریافت کنید.</p>';}));
   overlay.classList.remove('hidden');gpOdActivate(section);
+  window.gpOrderFollowup?.mount(root,o.id);
   root.querySelector('[data-od2-tab="'+gpOdCurrent+'"]').focus();drawer.scrollTop=0;
 }
 function closeOrderDetails(){
@@ -171,7 +179,7 @@ function gpOdKeydown(e){
     e.preventDefault();gpOdActivate(tabs[n].dataset.od2Tab);tabs[n].focus();return;
   }
   if(e.key==='Tab'){
-    const focusable=[...scope.querySelectorAll('button:not([disabled]),a[href],summary,[tabindex="0"]')].filter(el=>!el.closest('[hidden]')&&el.getClientRects().length>0);
+    const focusable=[...scope.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex="0"]')].filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&!el.closest('[hidden]')&&el.getClientRects().length>0);
     const first=focusable[0],last=focusable[focusable.length-1];
     if(!first){e.preventDefault();scope.focus();}
     else if(e.shiftKey&&(document.activeElement===first||!scope.contains(document.activeElement))){e.preventDefault();last.focus();}

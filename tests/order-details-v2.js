@@ -37,6 +37,12 @@ const denied=v.gpOdPaymentHtml(o);assert.ok(!denied.includes(png)&&!denied.inclu
 global.has=()=>true;
 const shipping=v.gpOdShippingHtml({...o,delivery_address:{address:'نشانی قدیمی'},tracking_code:'TRACK-1',panels:['PSP'],history:[]},{address:'نشانی جدید'});
 assert.ok(shipping.includes('نشانی قدیمی')&&!shipping.includes('نشانی جدید'));
+assert.match(shipping,/تاریخ پیشنهادی ارسال مشتری<\/dt><dd>ثبت نشده<\/dd>/);
+global.shipHistory=()=>({at:'TEST-ACTUAL-SHIPMENT'});
+const suggestedShipping=v.gpOdShippingHtml({shipping_type:'پیک',suggested_shipping_date:'1405/09/15'},{});
+assert.match(suggestedShipping,/تاریخ پیشنهادی ارسال مشتری<\/dt><dd>۱۴۰۵\/۰۹\/۱۵<\/dd>/);
+assert.match(suggestedShipping,/زمان ارسال<\/dt><dd>TEST-ACTUAL-SHIPMENT<\/dd>/);
+global.shipHistory=()=>null;
 const quick=v.gpOdQuickHtml({...o,shipping_type:'تیپاکس',tracking_code:'TRACK-1',
   delivery_address:{city:'تهران',address:'نشانی ثبت‌شده سفارش'},approved_total:245000000},
   {name:'مشتری پرونده',code:'C-101',mobile:'0912-SAMPLE',address:'نشانی فعلی پرونده'});

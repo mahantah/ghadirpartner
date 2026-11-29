@@ -21,10 +21,10 @@ test("the staff Edit button routes app purchases to amendments and keeps manual 
     window, ORD: orders, has: role => role === "sales", document: {getElementById: () => null},
   });
   for (const {id} of orders) await window.openOrderEdit(id);
-  assert.deepEqual(calls, [["legacy", 1], ["details", 2, "overview"], ["details", 3, "overview"]]);
+  assert.deepEqual(calls, [["legacy", 1], ["details", 2, "requests"], ["details", 3, "requests"]]);
 });
 
-test("the agent settlement overview offers only the available next action", async () => {
+test("the requests tab offers the appropriate agent action without moving payment documents", async () => {
   class Element {
     constructor(tag) {
       this.tag = tag;
@@ -48,10 +48,11 @@ test("the agent settlement overview offers only the available next action", asyn
     const root = new Element("main");
     const overview = new Element('[data-od2-panel="overview"]');
     const payment = new Element('[data-od2-panel="payment"]');
-    root.append(overview, payment);
+    const requests = new Element('[data-od2-panel="requests"]');
+    root.append(overview, payment, requests);
     const window = {};
     const summary = {
-      agent_settlement_review: {},
+      agent_settlement_review: {reason: "درخواست تغییر به چک"},
       agent_final_review: true,
       agent_cash_pending: pending,
       initial_payment: finance ? {cash_required: 300, cash_confirmed: 0, cash_remaining: 300} : null,
@@ -63,13 +64,16 @@ test("the agent settlement overview offers only the available next action", asyn
       document: {getElementById: () => null, createElement: tag => new Element(tag)},
       fetch: async () => ({ok: true, text: async () => JSON.stringify(summary)}),
     });
-    await window.gpOrderFollowup.mount(root, 1, "overview");
-    const hasButton = name => Boolean(overview.find(node => node.tag === "button" && node.textContent === name));
+    await window.gpOrderFollowup.mount(root, 1, "requests");
+    assert.equal(overview.children.length, 0);
+    assert.equal(Boolean(payment.find(node => node.textContent === "بررسی فیش‌ها")), finance);
+    assert(requests.find(node => node.textContent === "درخواست مشتری: درخواست تغییر به چک"));
+    const hasButton = name => Boolean(requests.find(node => node.tag === "button" && node.textContent === name));
     assert.equal(hasButton("بررسی واریز"), finance && pending);
     assert.equal(hasButton("تأیید نهایی سفارش"), !pending);
     if (pending) {
       const message = finance ? "۳۰۰ تومان از واریز سفارش هنوز تأیید نشده است." : "امور مالی باید واریز سفارش را بررسی و تأیید کند.";
-      assert(overview.find(node => node.textContent === message));
+      assert(requests.find(node => node.textContent === message));
     }
   }
 });

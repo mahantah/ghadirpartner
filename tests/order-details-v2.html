@@ -2,6 +2,7 @@
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>نمونه جزئیات سفارش — داده ساختگی</title>
 <link rel="stylesheet" href="../assets/order-details-v2.css">
+<link rel="stylesheet" href="../assets/order-followup.css">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eaf0f6;font:14px Tahoma,Arial;color:#102a43}
 button,a{font:inherit;cursor:pointer}.hidden{display:none!important}
@@ -11,6 +12,8 @@ button,a{font:inherit;cursor:pointer}.hidden{display:none!important}
 .preview-label{padding:18px}h1{font-size:18px}
 </style></head><body>
 <div class="preview-label"><h1>نمای پیشنهادی جزئیات سفارش</h1><p>تمام اطلاعات و تصویر این صفحه ساختگی و صرفاً برای نمایش طراحی است.</p><button id="opener" class="btn2">مشاهده سفارش نمونه</button></div>
+<div id="app"><button id="gpOrderAlerts" type="button" hidden>اعلان‌ها<span id="gpOrderAlertsCount"></span></button></div>
+<dialog id="gpOrderAlertsDialog"><p id="gpOrderAlertsStatus"></p><ul id="gpOrderAlertsList"></ul></dialog>
 <div id="orderDetailOverlay" class="order-detail-overlay hidden"><div class="order-detail-drawer"><div id="orderDetailBody"></div></div></div>
 <output id="result"></output>
 <script>
@@ -24,6 +27,20 @@ const shipHistory=()=>null;
 const invBySerial=s=>({imei:'SAMPLE-IMEI',carton_code:'SAMPLE-01'});
 const serialSource=iv=>'کارتن '+iv.carton_code;
 const orderItemSerials=(_,it)=>it.serials||[];
+let sentAction;
+window.fetch=async(path,options)=>{
+  if(options?.method==='POST'){
+    sentAction=JSON.parse(options.body);
+    return {ok:true,text:async()=>JSON.stringify({
+      correction:{status:'requested',settlement_amounts:sentAction.settlement_amounts},
+    })};
+  }
+  const response=path.endsWith('/alerts')
+    ? {count:1,items:[{kind:'agent_settlement',order_id:1,number:'DEMO-000001'}]}
+    : {can_return:true,agent_settlement_review:{reason:'درخواست نمونه تغییر تسویه'},
+       agent_settlement_amounts:{cash_amount:245000000}};
+  return {ok:true,text:async()=>JSON.stringify(response)};
+};
 const canvas=document.createElement('canvas');canvas.width=900;canvas.height=480;
 const ctx=canvas.getContext('2d');ctx.fillStyle='#edf2f8';ctx.fillRect(0,0,900,480);
 ctx.strokeStyle='#708ca7';ctx.lineWidth=3;ctx.strokeRect(28,28,844,424);
@@ -34,7 +51,7 @@ ctx.fillText('بانک نمونه — سررسید ۱۴۰۵/۰۸/۰۱',830,260);
 ctx.fillStyle='#f58220';ctx.fillRect(70,345,760,3);
 const ORD=[{id:1,number:'DEMO-000001',customer_id:1,customer_name:'مشتری نمونه',created_at:'۱۴۰۵/۰۷/۲۸ — ۱۴:۳۰',
  created_by:'حساب نمونه',status:'در انتظار تأیید سفارش',approval_status:'در انتظار تأیید',payment_status:'پرداخت نشده',invoice_type:'رسمی',
- requested_payment_method:'check',estimated_total:245000000,approved_total:0,
+ requested_payment_method:'check',estimated_total:245000000,approved_total:0,suggested_shipping_date:'1405/09/15',
  delivery_address:{province:'تهران',city:'تهران',address:'نشانی ثبت‌شده هنگام سفارش — نمونه'},
  settlement_details:{check_number:'1234567890123456',bank_name:'بانک نمونه',due_date:'۱۴۰۵/۰۸/۰۱',image_base64:canvas.toDataURL('image/png').split(',')[1]},
  notes:'لطفاً پیش از ارسال هماهنگ شود. اطلاعات این سفارش صرفاً نمایشی است.',
@@ -42,9 +59,11 @@ const ORD=[{id:1,number:'DEMO-000001',customer_id:1,customer_name:'مشتری ن
  history:[{at:'۱۴۰۵/۰۷/۲۸ — ۱۴:۳۰',by:'حساب نمونه',action:'سفارش توسط مشتری ثبت شد؛ در انتظار بررسی واحد فروش'}]}];
 </script>
 <script src="../assets/order-details-v2.js"></script>
+<script src="../assets/order-followup.js"></script>
 <script>
 $('opener').onclick=()=>openOrderDetails(1);
 function check(ok,label){if(!ok)throw Error(label);}
+(async()=>{
 try{
  const query=new URLSearchParams(location.search);
  if(query.has('preview')){
@@ -53,11 +72,12 @@ try{
  }else{
   const before=JSON.stringify(ORD);
   $('opener').focus();openOrderDetails(1);
-  check(document.querySelectorAll('[role="tab"]').length===5,'five tabs');
+  check(document.querySelectorAll('[role="tab"]').length===6,'six tabs for staff');
   check(document.querySelectorAll('.od2-quick-card').length===3,'customer/payment/shipping quick cards');
   check(document.querySelector('[data-od2-jump="shipping"]'),'shipping jump exists');
   document.querySelector('[data-od2-jump="shipping"]').click();
   check(gpOdCurrent==='shipping'&&document.activeElement.dataset.od2Panel==='shipping','quick shipping jump and focus');
+  check(document.activeElement.textContent.includes('۱۴۰۵/۰۹/۱۵'),'suggested shipping date shown');
   document.querySelector('[data-od2-tab="overview"]').click();
   document.querySelector('[data-od2-jump="payment"]').click();
   check(gpOdCurrent==='payment'&&document.activeElement.dataset.od2Panel==='payment','quick payment jump and focus');
@@ -79,8 +99,33 @@ try{
   const tab=document.querySelector('[data-od2-tab="payment"]');tab.focus();
   tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
   check(gpOdCurrent==='shipping','RTL keyboard tabs');
+  tab.focus();
+  tab.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
+  check(gpOdCurrent==='history','last tab available');
+  closeOrderDetails();
+  openOrderDetails(1,'requests');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const requests=document.querySelector('[data-od2-panel="requests"]');
+  check(gpOdCurrent==='requests'&&document.activeElement.dataset.od2Tab==='requests','requests deep link and focus');
+  check(requests.textContent.includes('درخواست نمونه تغییر تسویه'),'agent request shown');
+  check(!document.querySelector('[data-od2-panel="overview"]').textContent.includes('درخواست نمونه تغییر تسویه'),'summary stays clear');
+  check(requests.querySelector('details:not([open]) summary').textContent==='بررسی شرایط و ارسال','agent action available');
   closeOrderDetails();check(document.activeElement===$('opener'),'drawer focus return');
+  $('gpOrderAlerts').click();
+  $('gpOrderAlertsList').querySelector('button').click();
+  check(!$('gpOrderAlertsDialog').open&&gpOdCurrent==='requests','alert opens the requests tab');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const agentForm=document.querySelector('[data-od2-panel="requests"] details');
+  agentForm.open=true;
+  agentForm.querySelector('textarea').value='شرایط پیشنهادی برای مشتری';
+  agentForm.querySelector('.gp-followup-actions button:not([hidden])').click();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  check(sentAction?.action==='return'&&sentAction.settlement_amounts.cash_amount===245000000,'conditions sent through the existing action');
+  check(document.querySelector('.gp-agent-step').textContent.includes('در انتظار ارسال مشتری'),'next step displayed after sending');
+  check(!agentForm.isConnected,'sent form closes');
+  closeOrderDetails();
   role='prep';openOrderDetails(1,'payment');
+  check(!document.querySelector('[data-od2-tab="requests"]'),'requests restricted to staff roles');
   check(!document.querySelector('[data-od2-image]'),'non finance image hidden');
   check(!document.querySelector('[data-od2-panel="payment"]').textContent.includes('1234567890123456'),'non finance details hidden');
   closeOrderDetails();role='finance';
@@ -98,4 +143,5 @@ try{
   $('result').textContent='ORDER_DETAILS_V2_PASS';
  }
 }catch(e){$('result').textContent='ORDER_DETAILS_V2_FAIL: '+e.message;console.error(e);}
+})();
 </script></body></html>

@@ -449,6 +449,7 @@ class CustomerPurchaseReportStage:
         data = self._insert(
             data, hook, hook + "\n  window.gpOrderFollowup?.mount(root,o.id);"
         )
+        data = self.stage_order_details_requests(data)
         payment = "gpOdEsc(o.payment_status||'پرداخت نشده')"
         data = self._insert(
             data,
@@ -465,16 +466,50 @@ class CustomerPurchaseReportStage:
         query, end, _ = tail.partition('"')
         if not found or not end:
             raise ValueError(f"Expected a versioned loader for {asset}")
-        if not query.endswith("&proofs=4"):
+        if not query.endswith("&proofs=5"):
+            prior = re.sub(r"&(?:proofs=[2-4]|suggested-shipping-date=1)(?=&|$)", "", query)
             app = self._insert(
                 app,
                 start + query + end,
-                start
-                + query.removesuffix("&proofs=2").removesuffix("&proofs=3")
-                + "&proofs=4"
-                + end,
+                start + prior + "&proofs=5" + end,
             )
         return app
+
+    def stage_order_details_requests(self, data: str) -> str:
+        """Attach order follow-up and the checkout date to the reviewed live drawer."""
+        tabs = "  const sections=[['overview','خلاصه']"
+        if "sections.splice(-1,0,requests);" not in data:
+            head, found, tail = data.partition(tabs)
+            line, newline, rest = tail.partition("\n")
+            if not found or not newline or not line.endswith("];"):
+                raise ValueError("Expected the order details tab list.")
+            data = (
+                head + found + line + newline
+                + "  const requests=window.gpOrderFollowup?.requestsTab?.();\n"
+                + "  if(requests)sections.splice(-1,0,requests);\n"
+                + rest
+            )
+        data = self._insert(
+            data, "history:()=>gpOdHistoryHtml(o)",
+            "requests:()=>'',history:()=>gpOdHistoryHtml(o)",
+        )
+        data = self._insert(
+            data,
+            """scope.querySelectorAll('button:not([disabled]),a[href],summary,[tabindex="0"]')].filter(el=>!el.closest('[hidden]')""",
+            """scope.querySelectorAll('button,input,select,textarea,a[href],summary,[tabindex="0"]')].filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&!el.closest('[hidden]')""",
+        )
+        ship = "  const ship=shipHistory(o),panels=gpOdList(o.panels).length?o.panels:(o.psp?[o.psp]:[]);"
+        data = self._insert(
+            data, ship, ship + "\n"
+            "  // Checkout already stores a Jalali date. Localize its digits without reparsing it.\n"
+            "  const suggestedDate=typeof o.suggested_shipping_date==='string'\n"
+            "    ? o.suggested_shipping_date.replace(/[0-9]/g,digit=>Number(digit).toLocaleString('fa-IR'))\n"
+            "    : '';",
+        )
+        field = "    gpOdField('وضعیت سفارش',o.status)+gpOdField('زمان ارسال',"
+        return self._insert(
+            data, field, "    gpOdField('تاریخ پیشنهادی ارسال مشتری',suggestedDate)+\n" + field,
+        )
 
     def stage_checkout_proofs(self, router: str, source: Path, output: Path) -> str:
         """Run multi-file checkout inside the existing order write transaction."""
@@ -921,8 +956,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=13"></script>'
-        for previous_version in range(1, 13):
+        script = '<script defer src="/assets/order-followup.js?v=14"></script>'
+        for previous_version in range(1, 14):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -970,10 +1005,10 @@ class CustomerPurchaseReportStage:
     def stage_followup_styles(self, app: str) -> str:
         """Replace the known legacy links and load each stylesheet exactly once."""
         shipping = '<link rel="stylesheet" href="/assets/order-shipping-receipts.css?v=1">'
-        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=4">'
+        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=5">'
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css'
         app = re.sub(
-            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=[1-4]">\r?\n?',
+            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=[1-5]">\r?\n?',
             "",
             app,
         )
