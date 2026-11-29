@@ -297,6 +297,7 @@
       });
       panel.remove();
       mountAmendment(requests, response, send, safe);
+      if (typeof refresh === "function") await refresh();
       await updateAlerts();
     })), saveStatus);
   }
@@ -353,9 +354,10 @@
       const send = (action, fields) => request(endpoint, {order_id: id, action, ...fields});
       const review = data.correction;
       const agentReview = data.agent_settlement_review;
+      const canApprove = has("sales") && data.can_approve && data.amendment?.status !== "pending";
       const canReturn = data.can_return && review?.status !== "requested" &&
         (has("sales") || (agentReview && has("finance")));
-      if (!review && !agentReview && !canReturn) {
+      if (!review && !agentReview && !canReturn && !canApprove) {
         correction.hidden = Boolean(data.order_edit_review || data.can_propose_amendment || data.amendment);
         status.textContent = "درخواستی برای این سفارش ثبت نشده است.";
       }
@@ -406,6 +408,14 @@
       let agentStep;
       let agentAmounts;
       let agentReturnForm;
+      const approve = async () => {
+        await request("/api/customer-order/approve", {id: Number(id), total: data.estimated_total});
+        agentReturnForm?.remove();
+        if (typeof window.closeOrderDetails === "function") window.closeOrderDetails();
+        if (typeof refresh === "function") await refresh();
+        renderPreorders();
+        if (typeof toast === "function") toast("سفارش تأیید شد و به سفارش‌ها منتقل شد.");
+      };
       if (agentReview) {
         correction.querySelector("h4").textContent = "تسویهٔ عامل فروش";
         correction.classList.add("gp-agent-settlement");
@@ -415,6 +425,10 @@
         if (agentReview.reason) correction.append(element("p", "درخواست مشتری: " + agentReview.reason));
         if (review?.reason) correction.append(element("p", "توضیح ارسالی به مشتری: " + review.reason));
       } else {
+        if (canApprove) {
+          correction.querySelector("h4").textContent = "تصمیم درباره سفارش";
+          correction.append(button("تأیید کل سفارش", safe(status, approve)));
+        }
         if (review?.reason) correction.append(element("p", review.reason));
         if (review?.status === "requested") {
           correction.append(element("p", "در انتظار اصلاح و ارسال مجدد از طرف مشتری."));
@@ -458,21 +472,14 @@
           }
         } else if (summary.agent_final_review) {
           updateStep("ready", "آمادهٔ تأیید نهایی", "مشتری سفارش را دوباره ارسال کرده است.");
-          if (has("sales")) {
-            agentStep.append(button("تأیید نهایی سفارش", safe(status, async () => {
-              const total = Object.values(summary.correction.settlement_amounts).reduce((sum, amount) => sum + amount, 0);
-              await request("/api/customer-order/approve", {id: Number(id), total});
-              agentReturnForm?.remove();
-              agentStep.replaceChildren();
-              updateStep("ready", "سفارش تأیید شد", "سفارش در فهرست سفارشات کلی قابل مشاهده است.");
-              if (typeof refresh === "function") await refresh();
-              await updateAlerts();
-            })));
+          if (has("sales") && summary.amendment?.status !== "pending") {
+            agentStep.append(button("تأیید نهایی سفارش", safe(status, approve)));
           }
         } else if (summary.correction?.status === "requested") {
           updateStep("pending", "در انتظار ارسال مشتری", "شرایط تسویه برای مشتری ارسال شد.");
         } else if (summary.can_return) {
-          updateStep("pending", "در انتظار بررسی شرایط", "مبلغ هر روش تسویه را بررسی کنید.");
+          updateStep("pending", "در انتظار تصمیم شرکت", "اقلام و شرایط تسویه را بررسی کنید.");
+          if (canApprove) agentStep.append(button("تأیید کل سفارش", safe(status, approve)));
         } else if (summary.correction?.status === "resubmitted") {
           updateStep("ready", "شرایط تسویه ثبت شده است", "");
         } else {
@@ -519,6 +526,7 @@
               form.remove();
               status.textContent = "درخواست اصلاح ارسال شد. در انتظار ارسال مجدد مشتری.";
             }
+            if (typeof refresh === "function") await refresh();
             await updateAlerts();
           })));
         }
@@ -646,15 +654,14 @@
       if (!ORD.some(order => Number(order.id) === id)) throw new Error("این سفارش در فهرست قابل دسترسی نیست.");
     }
     if (typeof window.openOrderDetails !== "function") throw new Error("جزئیات سفارش در دسترس نیست.");
-    const target = ["credit_proof", "refund"].includes(entry.kind) ? "payment" : requestsSection;
     dialog.close();
-    try { await window.openOrderDetails(id, target); }
+    try { await window.openOrderDetails(id, "payment"); }
     catch (error) { dialog.showModal(); throw error; }
   }
 
   async function updateAlerts() {
     if (!shell || !trigger || !badge || !dialog || !list || !message) return;
-    const visible = !shell.classList.contains("hidden") && allowed();
+    const visible = !shell.classList.contains("hidden") && typeof has === "function" && has("finance");
     trigger.hidden = !visible;
     if (!visible) {
       if (dialog.open) dialog.close();
@@ -667,7 +674,7 @@
     const session = typeof ME === "undefined" ? null : ME;
     incoming = (async () => {
       try {
-        const result = await request(endpoint + "/alerts");
+        const result = await request(endpoint + "/alerts?scope=payments");
         if (typeof ME !== "undefined" && ME !== session) return;
         const entries = result.items ?? [];
         const count = Number(result.count) || 0;
@@ -676,8 +683,7 @@
         trigger.setAttribute("aria-label", count ? `اعلان‌های سفارش، ${badge.textContent} مورد` : "اعلان‌های سفارش");
         message.textContent = entries.length ? "" : "اعلان تازه‌ای برای بررسی وجود ندارد.";
         list.replaceChildren(...entries.map(entry => {
-          const label = {credit_proof: "فیش واریز اعتباری", refund: "بازگشت وجه", revision: "سفارش اصلاح‌شده",
-            order_edit_review: "ویرایش سفارش · بازبینی تسویه و ارسال", amendment_accepted: "اصلاحیه تأیید شد · رسیدگی مالی و ارسال", agent_settlement: "بررسی تسویه عامل فروش", agent_final_review: "تأیید نهایی سفارش عامل فروش"}[entry.kind] ?? "اعلان سفارش";
+          const label = {credit_proof: "فیش واریز اعتباری", refund: "بازگشت وجه"}[entry.kind] ?? "اعلان مالی";
           const row = element("li");
           row.append(button(label + " · " + entry.number, async () => {
             try { await openAlert(entry); } catch (error) { message.textContent = error.message; }
@@ -700,8 +706,86 @@
     new MutationObserver(() => updateAlerts()).observe(shell, {attributes: true, attributeFilter: ["class"]});
     updateAlerts();
   }
-  function showInOrderList(order) {
-    return !order.agent_settlement_review || order.approval_status === "تأیید شده" || order.status === "لغو شد";
+  const preorderStatus = {
+    "در انتظار تأیید": "در انتظار بررسی",
+    "نیازمند اصلاح": "در انتظار اصلاح مشتری",
+  };
+
+  /** Identify live customer preorders without moving staff-entered orders. */
+  function isPreorder(order) {
+    return !order.deleted && order.status !== "لغو شد" && Number(order.customer_id) > 0 &&
+      ["", "customer"].includes(order.source ?? "") && Object.hasOwn(preorderStatus, order.approval_status);
+  }
+
+  /** Refresh the queue from the same order snapshot used by the Orders page. */
+  function renderPreorders() {
+    const host = document.getElementById("orders");
+    if (!host) return;
+    const visible = allowed();
+    let controls = host.querySelector(".gp-preorder-nav");
+    let panel = host.querySelector("#gpPreorders");
+    if (!visible) {
+      controls?.remove();
+      panel?.remove();
+      host.classList.remove("gp-preorders-open");
+      return;
+    }
+    if (!panel) {
+      controls = element("nav");
+      controls.className = "gp-preorder-nav";
+      controls.setAttribute("aria-label", "نمای سفارش‌ها");
+      panel = element("section");
+      panel.id = "gpPreorders";
+      panel.hidden = true;
+      panel.setAttribute("aria-label", "پیش‌سفارش‌ها");
+      const orders = button("سفارش‌ها", () => select(false));
+      const message = element("p");
+      message.setAttribute("role", "status");
+      controls.append(message);
+      const preorders = button("پیش‌سفارش‌ها", async () => {
+        select(true);
+        message.textContent = "";
+        try { if (typeof refresh === "function") await refresh(); }
+        catch (error) { message.textContent = error.message; }
+      });
+      preorders.id = "gpPreordersButton";
+      preorders.setAttribute("aria-controls", panel.id);
+      function select(show) {
+        orders.setAttribute("aria-pressed", String(!show));
+        preorders.setAttribute("aria-pressed", String(show));
+        panel.hidden = !show;
+        host.classList.toggle("gp-preorders-open", show);
+      }
+      controls.prepend(orders, preorders);
+      host.prepend(controls, panel);
+      select(false);
+    }
+    const orders = typeof ORD === "undefined" ? [] : ORD.filter(isPreorder).reverse();
+    controls.querySelector("#gpPreordersButton").textContent =
+      "پیش‌سفارش‌ها (" + orders.length.toLocaleString("fa-IR") + ")";
+    panel.replaceChildren();
+    if (!orders.length) panel.append(element("p", "پیش‌سفارشی برای بررسی وجود ندارد."));
+    for (const order of orders) {
+      const row = element("article");
+      row.className = "gp-preorder-row";
+      const details = element("div");
+      const customer = [order.number, order.customer_name].filter(Boolean).join(" · ");
+      const amendment = Object.values(order.amendments ?? {}).at(-1);
+      let stage = preorderStatus[order.approval_status];
+      if (amendment?.status === "pending") stage = "در انتظار پاسخ مشتری به اصلاحیه";
+      else if (order.customer_correction?.status === "resubmitted" && order.approval_status === "در انتظار تأیید") {
+        stage = "ارسال مجدد مشتری · در انتظار بررسی";
+      }
+      details.append(element("strong", customer), element("p", stage));
+      if (Number(order.estimated_total) > 0) details.append(element("small", money(order.estimated_total)));
+      const status = element("p");
+      status.setAttribute("role", "status");
+      row.append(details, button("بررسی سفارش", async () => {
+        try { await window.openOrderDetails(Number(order.id), requestsSection); }
+        catch (error) { status.textContent = error.message; }
+      }), status);
+      panel.append(row);
+    }
   }
   const legacyEdit = window.openOrderEdit;
   if (typeof legacyEdit === "function") {
@@ -722,5 +806,6 @@
       }
     };
   }
-  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, showInOrderList};
+  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, renderPreorders,
+    showInOrderList: order => !isPreorder(order)};
 })();

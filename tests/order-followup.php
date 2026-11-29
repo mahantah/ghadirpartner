@@ -273,7 +273,23 @@ try {
     $checkout = new GpCreditCheckout();
     $checkout->startAgentReview($agent, ['agent_change_reason' => 'درخواست سهم نقد بیشتر']);
     $assert($workflow->alerts(['orders' => [$agent]], false, true)['items'][0]['kind'] === 'agent_settlement', 'Agent order did not generate a staff alert.');
+    $assert($workflow->alerts(['orders' => [$agent]], true, true, true)['count'] === 0, 'Preorders must not appear in the payment bell.');
     $denied(static fn () => $checkout->assertApproval($agent, 800), 409);
+    $plain = $agent;
+    unset($plain['agent_settlement_review']);
+    $denied(static fn () => $checkout->assertTransition($plain, array_replace($plain, ['status' => 'آماده ارسال'])), 409);
+    $unchanged = $agent;
+    $denied(static function () use ($checkout, &$unchanged): void {
+        $checkout->prepareApproval($unchanged, 800);
+    }, 409);
+    $assert($unchanged === $agent, 'An unverified cash portion must not change the order.');
+    $unchanged['order_receipt_reviews'] = [['status' => 'approved', 'amount' => 320]];
+    $beforeApproval = $unchanged;
+    $checkout->prepareApproval($unchanged, 800);
+    $unchanged['approval_status'] = 'تأیید شده';
+    $unchanged['approved_total'] = 800;
+    $checkout->assertTransition($beforeApproval, $unchanged);
+    $assert($unchanged['agent_settlement_review']['status'] === 'staff_approved', 'The original invoice must be approvable without a customer round trip.');
     $terms = ['cash_amount' => 400, 'check_amount' => 400, 'credit_amount' => 0, 'wallet_amount' => 0];
     $agentReviewRequest = ['request_id' => $correction, 'note' => 'شرایط جدید', 'settlement_amounts' => $terms];
     $workflow->returnOrder($agent, $agentReviewRequest, 2, $now);

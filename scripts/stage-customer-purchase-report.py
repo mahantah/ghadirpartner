@@ -193,12 +193,13 @@ class CustomerPurchaseReportStage:
     dock_asset = "account-logout-access-v1.css"
     dock_script = "account-logout-access-v1.js"
     proof_asset = "order-details-v2-approved-20261024.js"
-    _credit_base_hashes = {
+    _credit_base_hashes = (
         "d1a5e6706afca7d98619dc7ce9c6dee7fb4417da5d8be6c58b8621fe7afa8d8b",
         "9342209c672e847095bceaca176cd3b72ffdba8fcd3247aec6ed0283073ad55f",
         "ccd1e9706b31c9e37ce9b8529a27e886e8b820094f6caf7b0b8878688d6c33ab",
         "f1e81a2c0e1935ad120fa68ad327aa9d741692bac968173714e4242e71eeb10e",
-    }
+        "3433bb437caa42ee066c5e90f7f4de4b49d3d07c0e65b2f40ae07c4c2adc6238",
+    )
     credit_library = "lib/customer-credit.php"
     followup_bridge = "production-order-details-bridge-v1.js"
     followup_asset = "order-followup.js"
@@ -366,11 +367,13 @@ class CustomerPurchaseReportStage:
             ),
             (
                 "        var me = await peekMe();",
-                "        if (notify) {\n"
-                "          window.showSessionExpired();\n"
-                "          return [];\n"
-                "        }\n"
-                "        var me = await peekMe();",
+                (
+                    "        if (notify) {\n"
+                    "          window.showSessionExpired();\n"
+                    "          return [];\n"
+                    "        }\n"
+                    "        var me = await peekMe();"
+                ),
             ),
         )
         for name, (old, new) in zip(self.console_assets, patches, strict=True):
@@ -704,8 +707,6 @@ class CustomerPurchaseReportStage:
                 "$amount=$x['settlement_details']['cash_online_amount']??$x['settlement_details']['cash_amount']??null;",
             )
             router = self.stage_agent_settlement_review(router)
-        if "->assertApproval($o," in router:
-            return router
         approval = (
             "$o['approved_total']=max(0,$total);"
             if partner
@@ -715,6 +716,13 @@ class CustomerPurchaseReportStage:
         library = "dirname(__DIR__)" if partner else "__DIR__"
         route = router.index("if($p==='/api/customer-order/approve'")
         end = router.index("\n", route)
+        approval_route = router[route:end]
+        if "->assertApproval($o," in approval_route or "->prepareApproval($o," in approval_route:
+            return (
+                router[:route]
+                + self._insert(approval_route, "->assertApproval($o,", "->prepareApproval($o,")
+                + router[end:]
+            )
         return (
             router[:route]
             + self._insert(
@@ -722,7 +730,7 @@ class CustomerPurchaseReportStage:
                 approval,
                 f"require_once {library}.'/lib/credit-checkout.php';"
                 + "try{"
-                + f"(new GpCreditCheckout())->assertApproval($o,{total});"
+                + f"(new GpCreditCheckout())->prepareApproval($o,{total});"
                 + "(new GpOrderWallet())->purchase($s,$o,now());}"
                 + "catch(DomainException $error){fail($error->getMessage(),$error->getCode());}"
                 + "(new GpCreditCheckout())->recordApproval($o);"
@@ -896,6 +904,11 @@ class CustomerPurchaseReportStage:
                 "let all=orderFiltered().filter(o=>window.gpOrderFollowup?.showInOrderList(o)??true),",
             )
         app = prefix + marker + self._insert(orders, row, new_row) + end + suffix
+        app = self._insert(
+            app,
+            marker,
+            marker + "window.gpOrderFollowup?.renderPreorders?.();",
+        )
         old_badge = "${detailPayBadge(o.payment_status)}${o.payment_method_label?"
         new_badge = "${window.gpOrderFollowup?.settlementHtml(o,detailPayBadge(o.payment_status))??detailPayBadge(o.payment_status)}${o.payment_method_label?"
         app = self._insert(app, old_badge, new_badge)
@@ -956,8 +969,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=14"></script>'
-        for previous_version in range(1, 14):
+        script = '<script defer src="/assets/order-followup.js?v=15"></script>'
+        for previous_version in range(1, 15):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -1005,10 +1018,10 @@ class CustomerPurchaseReportStage:
     def stage_followup_styles(self, app: str) -> str:
         """Replace the known legacy links and load each stylesheet exactly once."""
         shipping = '<link rel="stylesheet" href="/assets/order-shipping-receipts.css?v=1">'
-        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=5">'
+        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=6">'
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css'
         app = re.sub(
-            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=[1-5]">\r?\n?',
+            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=[1-6]">\r?\n?',
             "",
             app,
         )

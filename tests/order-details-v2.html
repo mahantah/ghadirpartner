@@ -13,6 +13,7 @@ button,a{font:inherit;cursor:pointer}.hidden{display:none!important}
 </style></head><body>
 <div class="preview-label"><h1>نمای پیشنهادی جزئیات سفارش</h1><p>تمام اطلاعات و تصویر این صفحه ساختگی و صرفاً برای نمایش طراحی است.</p><button id="opener" class="btn2">مشاهده سفارش نمونه</button></div>
 <div id="app"><button id="gpOrderAlerts" type="button" hidden>اعلان‌ها<span id="gpOrderAlertsCount"></span></button></div>
+<section id="orders"><div id="ordinaryOrders">سفارش‌های ثبت‌شده</div></section>
 <dialog id="gpOrderAlertsDialog"><p id="gpOrderAlertsStatus"></p><ul id="gpOrderAlertsList"></ul></dialog>
 <div id="orderDetailOverlay" class="order-detail-overlay hidden"><div class="order-detail-drawer"><div id="orderDetailBody"></div></div></div>
 <output id="result"></output>
@@ -27,17 +28,22 @@ const shipHistory=()=>null;
 const invBySerial=s=>({imei:'SAMPLE-IMEI',carton_code:'SAMPLE-01'});
 const serialSource=iv=>'کارتن '+iv.carton_code;
 const orderItemSerials=(_,it)=>it.serials||[];
-let sentAction;
+let sentAction, approvedAction;
 window.fetch=async(path,options)=>{
   if(options?.method==='POST'){
+    if(path==='/api/customer-order/approve'){
+      approvedAction=JSON.parse(options.body);
+      ORD[0].approval_status='تأیید شده';
+      return {ok:true,text:async()=>'{}'};
+    }
     sentAction=JSON.parse(options.body);
     return {ok:true,text:async()=>JSON.stringify({
       correction:{status:'requested',settlement_amounts:sentAction.settlement_amounts},
     })};
   }
-  const response=path.endsWith('/alerts')
-    ? {count:1,items:[{kind:'agent_settlement',order_id:1,number:'DEMO-000001'}]}
-    : {can_return:true,agent_settlement_review:{reason:'درخواست نمونه تغییر تسویه'},
+  const response=path.endsWith('/alerts?scope=payments')
+    ? {count:0,items:[]}
+    : {can_approve:true,estimated_total:245000000,can_return:true,agent_settlement_review:{reason:'درخواست نمونه تغییر تسویه'},
        agent_settlement_amounts:{cash_amount:245000000}};
   return {ok:true,text:async()=>JSON.stringify(response)};
 };
@@ -112,8 +118,14 @@ try{
   check(requests.querySelector('details:not([open]) summary').textContent==='بررسی شرایط و ارسال','agent action available');
   closeOrderDetails();check(document.activeElement===$('opener'),'drawer focus return');
   $('gpOrderAlerts').click();
-  $('gpOrderAlertsList').querySelector('button').click();
-  check(!$('gpOrderAlertsDialog').open&&gpOdCurrent==='requests','alert opens the requests tab');
+  check(!$('gpOrderAlertsList').querySelector('button'),'no preorder in bell');
+  $('gpOrderAlertsDialog').close();
+  window.gpOrderFollowup.renderPreorders();
+  check(!window.gpOrderFollowup.showInOrderList(ORD[0]),'pending customer order omitted from ordinary orders');
+  $('gpPreordersButton').click();
+  check(!$('gpPreorders').hidden&&getComputedStyle($('ordinaryOrders')).display==='none','preorder tab isolates the queue');
+  $('gpPreorders').querySelector('button').click();
+  check(gpOdCurrent==='requests','preorder opens the decisions tab');
   await new Promise(resolve=>setTimeout(resolve,0));
   const agentForm=document.querySelector('[data-od2-panel="requests"] details');
   agentForm.open=true;
@@ -124,6 +136,14 @@ try{
   check(document.querySelector('.gp-agent-step').textContent.includes('در انتظار ارسال مشتری'),'next step displayed after sending');
   check(!agentForm.isConnected,'sent form closes');
   closeOrderDetails();
+  $('gpPreorders').querySelector('button').click();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const approvalStatus=ORD[0].approval_status;
+  document.querySelector('.gp-agent-step button').click();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  check(approvedAction?.id===1&&approvedAction.total===245000000,'whole order approval uses the original invoice');
+  check(!$('gpPreorders').querySelector('article')&&window.gpOrderFollowup.showInOrderList(ORD[0]),'approved order leaves the queue');
+  ORD[0].approval_status=approvalStatus;
   role='prep';openOrderDetails(1,'payment');
   check(!document.querySelector('[data-od2-tab="requests"]'),'requests restricted to staff roles');
   check(!document.querySelector('[data-od2-image]'),'non finance image hidden');

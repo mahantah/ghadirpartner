@@ -17,7 +17,8 @@ header('Cache-Control: no-store');
 $followup = GpOrderFollowup::configured(dirname($file).'/native-proofs');
 if ($p === '/api/order-followup/alerts' && $m === 'GET') {
     if (!$finance && !$sales) fail('دسترسی مجاز نیست.', 403);
-    out(db(false, static fn (array $state): array => $followup->alerts($state, $finance, $sales)));
+    $paymentsOnly = ($_GET['scope'] ?? '') === 'payments';
+    out(db(false, static fn (array $state): array => $followup->alerts($state, $finance, $sales, $paymentsOnly)));
 }
 $request = $m === 'POST' ? input() : [];
 $orderId = $m === 'POST' ? ($request['order_id'] ?? null) : filter_input(INPUT_GET, 'order_id', FILTER_VALIDATE_INT);
@@ -36,7 +37,7 @@ if ($m === 'GET') {
             $summary = $followup->summary($order);
             if ($customerId > 0) {
                 $summary['wallet'] = (new GpOrderWallet())->read($state, $customerId);
-                unset($summary['order_edit_review'], $summary['amendment_basis'], $summary['amendment_current'], $summary['can_propose_amendment'], $summary['amendment_mixed_terms'], $summary['agent_cash_pending']);
+                unset($summary['order_edit_review'], $summary['amendment_basis'], $summary['amendment_current'], $summary['can_propose_amendment'], $summary['amendment_mixed_terms'], $summary['agent_cash_pending'], $summary['can_approve']);
             }
             if (!$finance && $customerId === 0) unset($summary['repayments'], $summary['outstanding'], $summary['pending_amount'], $summary['submittable_amount'], $summary['settlement_progress'], $summary['proofs'], $summary['initial_payment'], $summary['cancellation']);
             return $summary;

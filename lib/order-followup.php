@@ -86,6 +86,8 @@ final class GpOrderFollowup
             'cancellation' => $order['customer_credit_cancel'] ?? null,
             'can_cancel' => isset($order['credit_checkout']) && ($order['customer_correction']['status'] ?? '') === 'requested',
             'can_return' => $this->canReturn($order),
+            'can_approve' => $this->checkout->awaitingApproval($order),
+            'estimated_total' => (int) ($order['estimated_total'] ?? 0),
             'proofs' => $this->orderProofs($order),
             'repayments' => array_values(array_map(static function (array $payment): array {
                 unset($payment['submission_hash']);
@@ -453,24 +455,25 @@ final class GpOrderFollowup
     }
 
     /** Build staff alerts from active reviews instead of copying customer data into a second queue. */
-    public function alerts(array $state, bool $showCredit, bool $showCorrections): array
+    public function alerts(array $state, bool $showCredit, bool $showCorrections, bool $paymentsOnly = false): array
     {
         $items = [];
         $amendments = $this->amendments();
         foreach ($state['orders'] ?? [] as $order) {
             if (!empty($order['deleted'])) continue;
-            $amendmentAlert = $amendments->alert($order, $showCredit, $showCorrections);
+            $amendmentAlert = $paymentsOnly ? null : $amendments->alert($order, $showCredit, $showCorrections);
             if ($amendmentAlert !== null) $items[] = $amendmentAlert;
-            $reviewAlert = GpOrderEditReview::alert($order, $showCredit, $showCorrections);
+            $reviewAlert = $paymentsOnly ? null : GpOrderEditReview::alert($order, $showCredit, $showCorrections);
             $decisionAlert = false;
             $agentStatus = $order['agent_settlement_review']['status'] ?? '';
-            if ($showCorrections && (($agentStatus === 'staff_review' && $this->canReturn($order)) || $this->isAgentFinalReview($order))) {
+            if (!$paymentsOnly && $showCorrections && (($agentStatus === 'staff_review' && $this->canReturn($order)) || $this->isAgentFinalReview($order))) {
                 $decisionAlert = true;
                 $kind = $agentStatus === 'staff_review' ? 'agent_settlement' : 'agent_final_review';
                 $items[] = ['kind' => $kind, 'created_at' => (string) ($order['updated_at'] ?? $order['created_at']),
                     'order_id' => (int) $order['id'], 'number' => (string) $order['number']];
             }
             foreach ($order['followup_events'] ?? [] as $event) {
+                if ($paymentsOnly && !in_array($event['kind'], ['credit_proof', 'refund'], true)) continue;
                 if ($agentStatus !== '' && $event['kind'] === 'revision') continue;
                 if (in_array($event['kind'], ['credit_proof', 'refund'], true) ? !$showCredit : !$showCorrections) continue;
                 if ($event['kind'] === 'revision') $decisionAlert = true;

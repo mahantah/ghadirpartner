@@ -34,7 +34,7 @@ class NativeOrderPatchTest:
         )
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css?v=1">\n'
         styles = stage.stage_followup_styles(stylesheet + shipping + stylesheet + dock)
-        assert styles == stylesheet.replace("?v=3", "?v=5") + shipping + dock
+        assert styles == stylesheet.replace("?v=3", "?v=6") + shipping + dock
         assert stage.stage_followup_styles(styles) == styles
         drawer = (
             "  const sections=[['overview','خلاصه'],['history','تاریخچه']];\n"
@@ -47,6 +47,16 @@ class NativeOrderPatchTest:
         assert staged_drawer.count("sections.splice(-1,0,requests);") == 1
         assert staged_drawer.count("تاریخ پیشنهادی ارسال مشتری") == 1
         assert stage.stage_order_details_requests(staged_drawer) == staged_drawer
+        approval = (
+            "if($p==='/api/customer-order/approve')"
+            "{(new GpCreditCheckout())->assertApproval($o,$total);}\n"
+        )
+        staged_approval = stage.stage_credit_checkout(approval, partner=False)
+        assert "->prepareApproval($o,$total);" in staged_approval
+        assert (
+            stage.stage_credit_checkout(staged_approval, partner=False)
+            == staged_approval
+        )
         fixture = (
             "<?php\n"
             "if($p==='/api/orders/edit'&&$m==='POST'){\n"
