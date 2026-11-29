@@ -850,6 +850,13 @@
       payment.append(element("summary", "پرداخت و مدارک"));
       detail.append(payment);
     }
+    if (window.gpOrderShippingReceipts) {
+      const shipping = element("details");
+      shipping.append(element("summary", "رسیدهای ارسال"));
+      const receipts = group(shipping, "gp-preorder-receipts");
+      receipts.dataset.od2Panel = "shipping";
+      detail.append(shipping);
+    }
     mount(detail, order.id, requestsSection);
   }
 
