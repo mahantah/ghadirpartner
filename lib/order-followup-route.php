@@ -97,12 +97,16 @@ $result = db(true, static function (array &$state) use ($followup, $request, $ac
             $messages = new GpPortalMessages($config);
             $audience = $messages->recipients($state, 'is_customer_user', 'clean_mobile');
             if (!isset($audience[$id])) fail('حساب مشتری برای دریافت اصلاحیه در دسترس نیست.', 409);
+            $amendments = $followup->amendments();
+            // Reuse the exact earlier message when a previously sent request is retried.
+            $body = $state['portal_messages'][$proposal['id']]['body']
+                ?? $amendments->customerInvoiceMessage($proposal, $config['max_body_bytes']);
             $messages->create($state, [
                 'id' => $proposal['id'], 'title' => 'اصلاحیهٔ سفارش '.$order['number'],
-                'body' => 'اصلاحیهٔ شماره '.$proposal['version'].' با مبلغ نهایی '.number_format($proposal['total'])." تومان. برای مشاهده و اعلام نظر، جزئیات سفارش را از «سفارش‌های من» باز کنید.",
+                'body' => $body,
                 'recipients' => [$id], 'app' => true, 'sms' => false,
             ], $audience, $actorId, now());
-            return ['order_id' => $orderId, 'amendment_models' => $models] + $followup->amendments()->summary($order);
+            return ['order_id' => $orderId, 'amendment_models' => $models] + $amendments->summary($order);
         }
         if ($amendmentPart !== null || in_array($action, ['accept_amendment', 'reject_amendment'], true)) {
             $id = $request['amendment_id'] ?? null;

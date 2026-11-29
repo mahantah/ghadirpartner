@@ -969,8 +969,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=18"></script>'
-        for previous_version in range(1, 18):
+        script = '<script defer src="/assets/order-followup.js?v=19"></script>'
+        for previous_version in range(1, 19):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -1018,10 +1018,10 @@ class CustomerPurchaseReportStage:
     def stage_followup_styles(self, app: str) -> str:
         """Replace the known legacy links and load each stylesheet exactly once."""
         shipping = '<link rel="stylesheet" href="/assets/order-shipping-receipts.css?v=1">'
-        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=9">'
+        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=10">'
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css'
         app = re.sub(
-            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=[1-9]">\r?\n?',
+            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|10)">\r?\n?',
             "",
             app,
         )
@@ -1384,20 +1384,18 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
                 text = self._insert(text, self._sales_entry, self._portal_entry)
             text = text.replace(self._workspace_nav_entry, self._reports_entry, 1)
             orders_entry = "      $('gpOrders'),"
-            text = self._insert(
-                text, orders_entry, orders_entry + "\n      $('gpPreordersButton'),",
-            )
+            text = text.replace(orders_entry + "\n      $('gpPreordersButton'),", orders_entry, 1)
             target.write_text(self._insert(text, self._portal_entry, self._reports_entry))
             start = f'src="/{asset.as_posix()}?'
             _, found, tail = app.partition(start)
             query, end, _ = tail.partition('"')
             if not found or not end:
                 raise ValueError(f"Expected a versioned loader for {asset}")
-            current_query = re.sub(r"&portalreports=[3-7]$", "", query)
+            current_query = re.sub(r"&portalreports=[3-8]$", "", query)
             app = self._insert(
                 app,
                 start + query + end,
-                start + current_query + "&portalreports=7" + end,
+                start + current_query + "&portalreports=8" + end,
             )
         form_loaders = (
             '<link rel="stylesheet" href="/assets/automation-forms.css?v=1">\n'

@@ -22,6 +22,21 @@ final class GpOrderAmendments
             && in_array($order['source'] ?? 'customer', ['', 'customer'], true);
     }
 
+    /** Describe the saved proposal for the order owner's app inbox. */
+    public function customerInvoiceMessage(array $proposal, int $limit): string
+    {
+        $body = 'اصلاحیهٔ شماره '.$proposal['version'].' · مبلغ نهایی پیشنهادی '
+            .number_format($proposal['total']).' تومان';
+        $footer = "\nبرای مشاهده همه اقلام و اعلام نظر، جزئیات سفارش را از «سفارش‌های من» باز کنید.";
+        foreach ($proposal['items'] as $item) {
+            $line = "\n".$item['product'].' · '.number_format($item['quantity']).' عدد × '
+                .number_format($item['unit']).' تومان = '.number_format($item['quantity'] * $item['unit']).' تومان';
+            if (strlen($body.$line.$footer) > $limit) break;
+            $body .= $line;
+        }
+        return $body.$footer;
+    }
+
     /** List models backed by unallocated units in the customer order warehouse. */
     public function availableModels(array $inventory, int $warehouse): array
     {

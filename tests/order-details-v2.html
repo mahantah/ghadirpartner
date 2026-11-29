@@ -12,7 +12,7 @@ button,a{font:inherit;cursor:pointer}.hidden{display:none!important}
 .preview-label{padding:18px}h1{font-size:18px}
 </style></head><body>
 <div class="preview-label"><h1>نمای پیشنهادی جزئیات سفارش</h1><p>تمام اطلاعات و تصویر این صفحه ساختگی و صرفاً برای نمایش طراحی است.</p><button id="opener" class="btn2">مشاهده سفارش نمونه</button></div>
-<div id="app"><nav class="topnav"><button data-tab="orders">سفارشات</button></nav><button id="gpOrderAlerts" type="button" hidden>اعلان‌ها<span id="gpOrderAlertsCount"></span></button></div>
+<div id="app"><nav class="topnav"><div id="gpOrders"><button>سفارش‌ها</button><div class="nav-submenu"><button data-tab="orders">فهرست سفارش‌ها</button></div></div></nav><button id="gpOrderAlerts" type="button" hidden>اعلان‌ها<span id="gpOrderAlertsCount"></span></button></div>
 <section id="orders" class="tab"><div id="ordinaryOrders">سفارش‌های ثبت‌شده</div></section>
 <dialog id="gpOrderAlertsDialog"><p id="gpOrderAlertsStatus"></p><ul id="gpOrderAlertsList"></ul></dialog>
 <div id="orderDetailOverlay" class="order-detail-overlay hidden"><div class="order-detail-drawer"><div id="orderDetailBody"></div></div></div>
@@ -127,7 +127,7 @@ try{
   $('gpOrderAlertsDialog').close();
   window.gpOrderFollowup.renderPreorders();
   check($('gpPreordersButton').textContent.startsWith('در انتظار تأیید'),'approval queue label');
-  check($('gpPreordersButton').previousElementSibling.dataset.tab==='orders','queue is next to orders in the menu');
+  check($('gpPreordersButton').parentElement===$('gpOrders').querySelector('.nav-submenu'),'queue is nested under orders');
   check(!window.gpOrderFollowup.showInOrderList(ORD[0]),'pending customer order omitted from ordinary orders');
   $('gpPreordersButton').click();
   check(!$('gpPreorders').classList.contains('hidden')&&$('orders').classList.contains('hidden'),'queue and orders are separate pages');
@@ -187,11 +187,18 @@ try{
   unit.dispatchEvent(new Event('input',{bubbles:true}));
   const comparison=itemRows[0].querySelector('summary').textContent;
   check(comparison.includes('۲۰ عدد ← ۲ عدد')&&comparison.includes('۱۰٬۰۰۰٬۰۰۰ تومان ← ۱۴٬۰۰۰٬۰۰۰ تومان'),'original and proposed quantity and unit price');
+  const invoicePreview=editor.querySelector('.gp-amendment-invoice');
+  check(invoicePreview.textContent.includes('I80')&&invoicePreview.textContent.includes('۷۳٬۰۰۰٬۰۰۰'),'edited lines update invoice immediately');
   const addItem=Array.from(editor.querySelectorAll('button')).find(btn=>btn.textContent==='افزودن قلم');
   addItem.click();
   const newItem=editor.querySelector('.gp-amendment-item:last-child');
   check(newItem.open&&newItem.contains(document.activeElement),'focus follows a new item');
+  newItem.querySelector('select').value='I80';
+  newItem.querySelectorAll('input')[1].value='۳۰۰۰۰۰۰';
+  newItem.querySelector('select').dispatchEvent(new Event('input',{bubbles:true}));
+  check(invoicePreview.querySelectorAll('li').length===3&&invoicePreview.textContent.includes('۷۶٬۰۰۰٬۰۰۰'),'added line updates invoice immediately');
   newItem.querySelector('button').click();
+  check(invoicePreview.querySelectorAll('li').length===2&&invoicePreview.textContent.includes('۷۳٬۰۰۰٬۰۰۰'),'removed line updates invoice immediately');
   editor.querySelector(':scope > label textarea').value='تغییر اقلام نمونه';
   Array.from(editor.querySelectorAll('button')).find(btn=>btn.textContent==='ارسال اصلاحیه به اپ مشتری').click();
   await new Promise(resolve=>setTimeout(resolve,0));
@@ -199,6 +206,7 @@ try{
     {product:'I80',quantity:2,unit:14000000,type:'agent',original_index:0,switch:''},
     {product:'H9',quantity:5,unit:9000000,type:'serial',original_index:1,switch:''},
   ]),'all edited and untouched lines sent in the amendment');
+  check(amendmentAction.proposal.total===73000000&&amendmentAction.proposal.settlement.cash_amount===73000000,'customer gets the displayed total and matching cash settlement');
   closeOrderDetails();
   amendmentFixture=null;
   role='prep';openOrderDetails(1,'payment');
