@@ -78,11 +78,64 @@ final class GpCreditCheckout
         return $confirmed;
     }
 
+    /** Identify a customer order waiting for a company decision. */
+    public function awaitingApproval(array $order): bool
+    {
+        return $this->isCustomerOrder($order)
+            && ($order['approval_status'] ?? '') === 'در انتظار تأیید'
+            && ($order['status'] ?? '') === 'در انتظار تأیید سفارش'
+            && (($order['amendments'][array_key_last($order['amendments'] ?? [])]['status'] ?? '') !== 'pending');
+    }
+
+    /** Keep staff-entered orders with no customer review out of the online approval flow. */
+    private function isCustomerOrder(array $order): bool
+    {
+        return empty($order['deleted']) && (int) ($order['customer_id'] ?? 0) > 0
+            && in_array($order['source'] ?? '', ['', 'customer'], true);
+    }
+
+    /** Accept the original invoice and initialize any deferred agent credit in the approval transaction. */
+    public function prepareApproval(array &$order, int $total): void
+    {
+        if (!$this->awaitingApproval($order)) {
+            throw new DomainException('این سفارش در انتظار تأیید شرکت نیست.', 409);
+        }
+        if ($total <= 0 || $total !== (int) ($order['estimated_total'] ?? 0)) {
+            throw new DomainException('برای تغییر مبلغ، سفارش را برای اصلاح برگردانید.', 409);
+        }
+        $candidate = $order;
+        if (($candidate['agent_settlement_review']['status'] ?? '') === 'staff_review') {
+            $details = $candidate['native_settlement'] ?? [];
+            $method = $candidate['requested_payment_method'] ?? '';
+            $cash = (int) ($details['cash_amount'] ?? 0);
+            $check = (int) ($details['check_amount'] ?? 0);
+            $credit = (int) ($details['credit_amount'] ?? 0);
+            if ($method === 'cash' && $cash === 0) $cash = $total;
+            if ($method === 'check' && $check === 0) $check = $total;
+            if ($method === 'credit' && $credit === 0) $credit = $total;
+            if (!in_array($method, ['cash', 'check', 'credit', 'mixed'], true)
+                || min($cash, $check, $credit) < 0 || $cash + $check + $credit !== $total
+                || ($cash > 0 && !in_array($method, ['cash', 'mixed'], true))
+                || ($check > 0 && !in_array($method, ['check', 'mixed'], true))
+                || ($credit > 0 && (!in_array($method, ['credit', 'mixed'], true) || $check > 0
+                    || ($details['terms_accepted'] ?? false) !== true))) {
+                throw new DomainException('شرایط تسویه باید پیش از تأیید اصلاح شود.', 409);
+            }
+            if ($cash > $this->confirmedCash($candidate)) {
+                throw new DomainException('ابتدا سهم نقدی سفارش را تسویه و تأیید کنید.', 409);
+            }
+            $this->initialize($candidate, null, 0);
+            $candidate['agent_settlement_review']['status'] = 'staff_approved';
+        }
+        $this->assertApproval($candidate, $total);
+        $order = $candidate;
+    }
+
     /** Reject progression and price edits until the original server-priced split is covered. */
     public function assertApproval(array $order, int $total): void
     {
         if (isset($order['agent_settlement_review'])) {
-            if (($order['agent_settlement_review']['status'] ?? '') !== 'customer_resubmitted') {
+            if (!in_array($order['agent_settlement_review']['status'] ?? '', ['customer_resubmitted', 'staff_approved'], true)) {
                 throw new DomainException('ابتدا شرایط تسویه را برای مشتری ارسال کنید و منتظر ارسال دوباره بمانید.', 409);
             }
             if ($total !== (int) $order['estimated_total']) {
@@ -115,10 +168,29 @@ final class GpCreditCheckout
     /** Reject bypasses through status, archive and legacy order mutation routes. */
     public function assertTransition(array $prior, array $order): void
     {
+        $preparing = in_array($order['status'] ?? '', ['در حال آماده سازی', 'آماده ارسال', 'ارسال شد', 'تحویل شد'], true);
+        if ($preparing && ($order['approval_status'] ?? '') !== 'تأیید شده' && $this->isCustomerOrder($prior)
+            && (($prior['source'] ?? '') === 'customer' || !empty($prior['purchase_items']))
+            && in_array($prior['approval_status'] ?? '', ['در انتظار تأیید', 'نیازمند اصلاح'], true)) {
+            throw new DomainException('ابتدا سفارش را تأیید کنید.', 409);
+        }
         if (isset($prior['agent_settlement_review']) && empty($order['deleted'])
             && (($order['approval_status'] ?? '') === 'تأیید شده'
-                || in_array($order['status'] ?? '', ['در حال آماده سازی', 'آماده ارسال', 'ارسال شد', 'تحویل شد'], true))) {
-            $this->assertApproval($prior, (int) ($order['approved_total'] ?? 0));
+                || $preparing)) {
+            $total = (int) ($order['approved_total'] ?? 0);
+            if (($prior['agent_settlement_review']['status'] ?? '') === 'staff_review'
+                && ($order['agent_settlement_review']['status'] ?? '') === 'staff_approved'
+                && ($order['approval_status'] ?? '') === 'تأیید شده') {
+                $candidate = $prior;
+                $this->prepareApproval($candidate, $total);
+                if (($candidate['credit_checkout'] ?? null) !== ($order['credit_checkout'] ?? null)
+                    || ($prior['native_settlement'] ?? null) !== ($order['native_settlement'] ?? null)
+                    || $prior['customer_id'] !== $order['customer_id']) {
+                    throw new DomainException('شرایط تسویه سفارش تغییر کرده است.', 409);
+                }
+            } else {
+                $this->assertApproval($prior, $total);
+            }
         }
         if (!isset($prior['credit_checkout'])) return;
         if ($prior['customer_id'] !== $order['customer_id'] || !isset($order['credit_checkout'])) {
@@ -142,7 +214,7 @@ final class GpCreditCheckout
             && ($this->summary($prior)['cash_confirmed'] > 0 || ($prior['approval_status'] ?? '') === 'تأیید شده')) {
             throw new DomainException('برای لغو سفارش دارای پرداخت تأییدشده از گردش بازگشت وجه استفاده کنید.', 409);
         }
-        if (!$cancelled && in_array($order['status'] ?? '', ['در حال آماده سازی', 'آماده ارسال', 'ارسال شد', 'تحویل شد'], true)) {
+        if (!$cancelled && $preparing) {
             if (($order['approval_status'] ?? '') !== 'تأیید شده') {
                 throw new DomainException('این سفارش هنوز تأیید نشده است.', 409);
             }

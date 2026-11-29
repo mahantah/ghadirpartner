@@ -43,10 +43,19 @@ final class GpOrderFollowup
         return new GpOrderAmendments($this->policy);
     }
 
-    /** Validate and record a staff correction proposal. */
-    public function proposeAmendment(array &$order, array $request, string $now): array
+    /** Read stock from the same configured warehouse as the customer catalog. */
+    public function amendmentModels(array $state): array
     {
-        return $this->amendments()->propose($order, $request, $this->requestKey($request), $this->note($request, true), $now);
+        $policy = json_decode((string) file_get_contents(dirname(__DIR__).'/config/portal-stock.yaml'), true, 512, JSON_THROW_ON_ERROR);
+        $warehouse = $policy['wholesale_warehouse_id'] ?? null;
+        if (!is_int($warehouse) || $warehouse < 1) throw new RuntimeException('Invalid portal stock policy.');
+        return $this->amendments()->availableModels($state['inventory'] ?? [], $warehouse);
+    }
+
+    /** Validate and record a staff correction proposal. */
+    public function proposeAmendment(array &$order, array $request, string $now, ?array $availableModels = null): array
+    {
+        return $this->amendments()->propose($order, $request, $this->requestKey($request), $this->note($request, true), $now, $availableModels);
     }
 
     /** Retain all uploaded files once the order transaction commits. */
@@ -86,6 +95,8 @@ final class GpOrderFollowup
             'cancellation' => $order['customer_credit_cancel'] ?? null,
             'can_cancel' => isset($order['credit_checkout']) && ($order['customer_correction']['status'] ?? '') === 'requested',
             'can_return' => $this->canReturn($order),
+            'can_approve' => $this->checkout->awaitingApproval($order),
+            'estimated_total' => (int) ($order['estimated_total'] ?? 0),
             'proofs' => $this->orderProofs($order),
             'repayments' => array_values(array_map(static function (array $payment): array {
                 unset($payment['submission_hash']);
@@ -453,24 +464,25 @@ final class GpOrderFollowup
     }
 
     /** Build staff alerts from active reviews instead of copying customer data into a second queue. */
-    public function alerts(array $state, bool $showCredit, bool $showCorrections): array
+    public function alerts(array $state, bool $showCredit, bool $showCorrections, bool $paymentsOnly = false): array
     {
         $items = [];
         $amendments = $this->amendments();
         foreach ($state['orders'] ?? [] as $order) {
             if (!empty($order['deleted'])) continue;
-            $amendmentAlert = $amendments->alert($order, $showCredit, $showCorrections);
+            $amendmentAlert = $paymentsOnly ? null : $amendments->alert($order, $showCredit, $showCorrections);
             if ($amendmentAlert !== null) $items[] = $amendmentAlert;
-            $reviewAlert = GpOrderEditReview::alert($order, $showCredit, $showCorrections);
+            $reviewAlert = $paymentsOnly ? null : GpOrderEditReview::alert($order, $showCredit, $showCorrections);
             $decisionAlert = false;
             $agentStatus = $order['agent_settlement_review']['status'] ?? '';
-            if ($showCorrections && (($agentStatus === 'staff_review' && $this->canReturn($order)) || $this->isAgentFinalReview($order))) {
+            if (!$paymentsOnly && $showCorrections && (($agentStatus === 'staff_review' && $this->canReturn($order)) || $this->isAgentFinalReview($order))) {
                 $decisionAlert = true;
                 $kind = $agentStatus === 'staff_review' ? 'agent_settlement' : 'agent_final_review';
                 $items[] = ['kind' => $kind, 'created_at' => (string) ($order['updated_at'] ?? $order['created_at']),
                     'order_id' => (int) $order['id'], 'number' => (string) $order['number']];
             }
             foreach ($order['followup_events'] ?? [] as $event) {
+                if ($paymentsOnly && !in_array($event['kind'], ['credit_proof', 'refund'], true)) continue;
                 if ($agentStatus !== '' && $event['kind'] === 'revision') continue;
                 if (in_array($event['kind'], ['credit_proof', 'refund'], true) ? !$showCredit : !$showCorrections) continue;
                 if ($event['kind'] === 'revision') $decisionAlert = true;

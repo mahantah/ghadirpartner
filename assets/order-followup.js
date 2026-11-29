@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const endpoint = "/api/order-followup";
+  const requestsSection = "requests";
   const money = value => Number(value).toLocaleString("fa-IR") + " تومان";
   const ascii = value => value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
   const requestId = () => crypto.randomUUID().replaceAll("-", "");
@@ -184,10 +185,9 @@
     return input;
   }
 
-  function mountAmendment(overview, data, send, safe) {
+  function mountAmendment(requests, data, send, safe) {
     if (!data.can_propose_amendment && !data.amendment) return;
-    const panel = section(overview, "اصلاحیهٔ سفارش برای مشتری");
-    overview.prepend(panel);
+    const panel = section(requests, "اصلاحیهٔ سفارش مشتری");
     const message = element("p");
     message.setAttribute("role", "status");
     message.dataset.amendmentStatus = "";
@@ -203,7 +203,7 @@
       const lines = element("ul");
       for (const row of pending.items) {
         lines.append(element("li", row.product + " · " + purchaseTypes[row.type] + " · " + row.quantity.toLocaleString("fa-IR") +
-          " عدد × " + money(row.unit) + (row.switch ? " · " + row.switch : "")));
+          " عدد × " + money(row.unit)));
       }
       panel.append(lines);
       panel.append(element("p", Object.entries(settlementParts).map(([key, label]) =>
@@ -240,45 +240,103 @@
           basis: data.amendment_basis, settlement: {...settlement, wallet_amount: 0},
         });
         panel.remove();
-        mountAmendment(overview, response, send, safe);
-        const refreshed = overview.querySelector("[data-amendment-status]");
+        mountAmendment(requests, response, send, safe);
+        const refreshed = requests.querySelector("[data-amendment-status]");
         if (refreshed) refreshed.textContent = "مجوز مالی ثبت شد. اکنون می‌توانید اصلاحیه را تنظیم کنید.";
       })));
       panel.append(authorization);
     }
     if (!has("sales") || !data.can_propose_amendment) return;
     const editor = element("details");
-    editor.append(element("summary", pending?.status === "pending" ? "ارسال نسخهٔ تازهٔ اصلاحیه" : "تنظیم اصلاحیه"));
+    editor.append(element("summary", pending?.status === "pending" ? "ویرایش نسخهٔ پیشنهادی" : "ویرایش اقلام و سفارش"));
     editor.dataset.orderAmendmentEditor = "";
+    editor.open = Boolean(data.can_approve);
     panel.append(editor);
     const original = pending?.status === "pending" ? pending : data.amendment_current;
     const terms = data.amendment_mixed_terms;
     const initial = terms ? {...original, settlement: terms, total: Object.values(terms).reduce((a, b) => a + b, 0)} : original;
-    const fields = group(editor, "gp-followup-fields");
+    const rows = group(editor, "gp-amendment-items");
+    const items = new Map();
+    const add = (row, originalIndex) => {
+      const before = data.amendment_current.items[originalIndex];
+      const item = element("details");
+      item.className = "gp-amendment-item";
+      const summary = element("summary");
+      const name = element("strong");
+      const caption = element("small");
+      summary.append(name, caption);
+      item.append(summary);
+      rows.append(item);
+      const line = group(item, "gp-followup-fields gp-amendment-item-fields");
+      const models = new Set(data.amendment_models ?? []);
+      const options = Object.fromEntries(Array.from(models, model => [model, model]));
+      if (before?.product && !models.has(before.product)) {
+        options[before.product] = before.product + " (مدل فعلی سفارش)";
+      }
+      const product = choice(line, "مدل دستگاه", options, row.product);
+      const quantity = field(line, "تعداد جدید", row.quantity ?? 1, true);
+      const unit = field(line, "قیمت واحد جدید (تومان)", row.unit ?? 0, true);
+      const type = choice(line, "نوع خرید", purchaseTypes, row.type);
+      const comparison = element("p");
+      comparison.className = "gp-amendment-comparison";
+      line.prepend(comparison);
+      const shownAmount = (input, minimum, format) => {
+        try { return format(enteredAmount(input, minimum)); }
+        catch { return "—"; }
+      };
+      const count = value => value.toLocaleString("fa-IR") + " عدد";
+      const updateSummary = () => {
+        name.textContent = product.value || row.product || "قلم جدید";
+        const previousCount = before ? count(before.quantity) : "—";
+        const previousUnit = before ? money(before.unit) : "—";
+        const values = [
+          "تعداد: " + previousCount + " ← " + shownAmount(quantity, 1, count),
+          "قیمت واحد: " + previousUnit + " ← " + shownAmount(unit, 0, money),
+        ];
+        caption.textContent = values.join(" · ");
+        comparison.textContent = "فعلی و پیشنهادی: " + caption.textContent;
+      };
+      line.addEventListener("input", updateSummary);
+      updateSummary();
+      items.set(item, () => {
+        try {
+          if (!product.value || !type.value) throw new Error("مدل دستگاه و نوع خرید را مشخص کنید.");
+          return {product: product.value, quantity: enteredAmount(quantity), unit: enteredAmount(unit, 0),
+            type: type.value, original_index: originalIndex,
+            switch: product.value === before?.product ? before.switch : ""};
+        } catch (error) {
+          item.open = true;
+          summary.focus();
+          throw error;
+        }
+      });
+      line.append(button("حذف قلم", () => {
+        const next = item.nextElementSibling ?? item.previousElementSibling;
+        items.delete(item);
+        item.remove();
+        (next?.querySelector("summary") ?? addItem).focus();
+      }));
+      return item;
+    };
+    const addItem = button("افزودن قلم", () => {
+      const item = add({}, null);
+      item.open = true;
+      item.querySelector("select").focus();
+    });
+    initial.items.forEach((row, index) => add(row, Object.hasOwn(row, "original_index") ? row.original_index : index));
+    editor.append(addItem);
+    const termsEditor = element("details");
+    termsEditor.className = "gp-amendment-terms";
+    termsEditor.append(element("summary", "فاکتور، ارسال و مبالغ تسویه"));
+    editor.append(termsEditor);
+    const fields = group(termsEditor, "gp-followup-fields");
     const invoice = choice(fields, "نوع فاکتور", {"رسمی": "رسمی", "غیررسمی": "غیررسمی"}, initial.invoice);
     const shipping = field(fields, "روش ارسال", initial.shipping);
     const address = field(fields, "نشانی ارسال", initial.address);
     const total = field(fields, "مبلغ نهایی فاکتور (تومان)", initial.total, true);
     const parts = Object.entries(settlementParts).map(([key, label]) =>
       [key, field(fields, label + " (تومان)", initial.settlement[key], true)]);
-    const note = field(fields, "توضیح اصلاحیه برای مشتری");
-    const rows = group(editor, "gp-followup-list");
-    const items = new Map();
-    const add = row => {
-      const line = group(rows, "gp-followup-fields");
-      const product = field(line, "نام کالا", row.product ?? "");
-      const quantity = field(line, "تعداد", row.quantity ?? 1, true);
-      const unit = field(line, "قیمت واحد (تومان)", row.unit ?? 0, true);
-      const type = choice(line, "نوع خرید", purchaseTypes, row.type);
-      const panelSwitch = field(line, "سوییچ", row.switch ?? "");
-      items.set(line, () => ({
-        product: product.value, quantity: enteredAmount(quantity), unit: enteredAmount(unit, 0),
-        type: type.value, switch: panelSwitch.value,
-      }));
-      line.append(button("حذف قلم", () => { items.delete(line); line.remove(); }));
-    };
-    initial.items.forEach(add);
-    editor.append(button("افزودن قلم", () => add({})));
+    const note = field(editor, "توضیح اصلاحیه برای مشتری");
     let retry = null;
     const saveStatus = element("p");
     saveStatus.setAttribute("role", "status");
@@ -296,32 +354,38 @@
         request_id: retry.key, basis: data.amendment_basis, note: note.value, proposal,
       });
       panel.remove();
-      mountAmendment(overview, response, send, safe);
+      mountAmendment(requests, response, send, safe);
+      if (typeof refresh === "function") await refresh();
       await updateAlerts();
     })), saveStatus);
   }
 
   const allowed = () => typeof has === "function" && (has("finance") || has("sales"));
+
+  /** Return the drawer tab only for staff who can follow up on orders.
+   * @returns {[string, string] | null}
+   */
+  function requestsTab() {
+    return allowed() ? [requestsSection, "درخواست‌ها و تغییرات"] : null;
+  }
+
   async function mount(root, id, activeSection) {
     window.gpOrderShippingReceipts?.mount(root, id);
     if (!root || !allowed() || root.querySelector("[data-order-followup-mounted]")) return;
-    const modern = root.querySelector('[data-od2-panel="overview"]');
-    const overview = modern || element("div");
-    const payment = root.querySelector('[data-od2-panel="payment"]') || overview;
-    if (!modern) {
-      overview.className = "gp-followup-legacy";
+    const overview = root.querySelector('[data-od2-panel="overview"]');
+    const requests = root.querySelector(`[data-od2-panel="${requestsSection}"]`) || overview || element("div");
+    const payment = root.querySelector('[data-od2-panel="payment"]') || requests;
+    if (!overview) {
+      requests.className = "gp-followup-legacy";
       const heading = root.querySelector(".detail-head");
-      if (heading) heading.after(overview);
-      else root.prepend(overview);
+      if (heading) heading.after(requests);
+      else root.prepend(requests);
     }
-    const marker = element("span");
-    marker.hidden = true;
-    marker.dataset.orderFollowupMounted = "";
-    overview.append(marker);
-    const correction = section(overview, "اصلاح سفارش مشتری");
+    const correction = section(requests, "درخواست مشتری");
+    correction.dataset.orderFollowupMounted = "";
     const credit = has("finance") ? section(payment, "بررسی فیش‌ها") : null;
     if (credit) credit.tabIndex = -1;
-    if (credit && modern) payment.prepend(credit);
+    if (credit && overview) payment.prepend(credit);
     const status = element("p");
     const paymentStatus = credit ? element("p") : null;
     if (paymentStatus) {
@@ -346,11 +410,20 @@
       status.textContent = "";
       if (paymentStatus) paymentStatus.textContent = "";
       const send = (action, fields) => request(endpoint, {order_id: id, action, ...fields});
+      const review = data.correction;
+      const agentReview = data.agent_settlement_review;
+      const canApprove = has("sales") && data.can_approve && data.amendment?.status !== "pending";
+      const canReturn = data.can_return && review?.status !== "requested" &&
+        (has("sales") || (agentReview && has("finance")));
+      if (!review && !agentReview && !canReturn && !canApprove) {
+        correction.hidden = Boolean(data.order_edit_review || data.can_propose_amendment || data.amendment);
+        status.textContent = "درخواستی برای این سفارش ثبت نشده است.";
+      }
       if (data.order_edit_review) {
-        const edit = section(overview, "بررسی پس از ویرایش سفارش");
-        overview.prepend(edit);
+        const edit = section(requests, "بازبینی تغییرات سفارش");
         const record = data.order_edit_review;
-        edit.append(element("p", "ویرایش در مرحلهٔ «" + (record.stage || "ثبت سفارش") + "» · " + record.edited_at));
+        const editedAt = typeof jalaliDateTime === "function" ? jalaliDateTime(record.edited_at) : record.edited_at;
+        edit.append(element("p", "ویرایش در مرحلهٔ «" + (record.stage || "ثبت سفارش") + "» · " + editedAt));
         edit.append(element("p", "موارد تغییرکرده: " + record.changed.join("، ")));
         for (const [part, label, role] of [
           ["settlement", "نحوه تسویه", "finance"],
@@ -378,44 +451,55 @@
           edit.append(control);
         }
       }
-      mountAmendment(overview, data, send, safe);
+      mountAmendment(requests, data, send, safe);
       if (amendmentToOpen === Number(id)) {
         amendmentToOpen = null;
-        const editor = overview.querySelector("[data-order-amendment-editor]");
+        const editor = requests.querySelector("[data-order-amendment-editor]");
         if (editor) {
           editor.open = true;
           editor.querySelector("summary").focus();
         } else if (!data.amendment) {
+          correction.hidden = false;
           status.textContent = "فرم اصلاحیه برای این سفارش در دسترس نیست.";
         }
       }
-      const review = data.correction;
-      const agentReview = data.agent_settlement_review;
       let agentStep;
       let agentAmounts;
+      let agentReturnForm;
+      const approve = async () => {
+        await request("/api/customer-order/approve", {id: Number(id), total: data.estimated_total});
+        agentReturnForm?.remove();
+        if (typeof window.closeOrderDetails === "function") window.closeOrderDetails();
+        if (typeof refresh === "function") await refresh();
+        renderPreorders();
+        if (typeof toast === "function") toast("سفارش تأیید شد و به سفارش‌ها منتقل شد.");
+      };
       if (agentReview) {
-        correction.querySelector("h4").textContent = "تسویهٔ سفارش";
+        correction.querySelector("h4").textContent = "تسویهٔ عامل فروش";
         correction.classList.add("gp-agent-settlement");
-        overview.prepend(correction);
         agentStep = group(correction, "gp-agent-step");
         agentAmounts = group(correction, "gp-agent-amounts");
         renderAgentStep(data);
-        if (review?.reason || agentReview.reason) {
-          const notes = element("details");
-          notes.append(element("summary", "یادداشت‌های تسویه"));
-          if (review?.reason) notes.append(element("p", "توضیح ارسالی به مشتری: " + review.reason));
-          if (agentReview.reason) notes.append(element("p", "درخواست اولیه مشتری: " + agentReview.reason));
-          correction.append(notes);
-        }
+        if (agentReview.reason) correction.append(element("p", "درخواست مشتری: " + agentReview.reason));
+        if (review?.reason) correction.append(element("p", "توضیح ارسالی به مشتری: " + review.reason));
       } else {
+        if (canApprove) {
+          correction.querySelector("h4").textContent = "تصمیم درباره سفارش";
+          correction.append(button("تأیید کل سفارش", safe(status, approve)));
+        }
         if (review?.reason) correction.append(element("p", review.reason));
+        if (review?.status === "requested") {
+          correction.append(element("p", "در انتظار اصلاح و ارسال مجدد از طرف مشتری."));
+        }
         if (has("sales") && review?.status === "resubmitted") {
           correction.append(element("p", "مشتری سفارش را دوباره ارسال کرده است."));
-          correction.append(button("اعلان بررسی شد", safe(status, async () => {
+          const acknowledge = button("اعلان بررسی شد", safe(status, async () => {
             await send("ack_revision", {version: review.version});
+            acknowledge.remove();
             status.textContent = "اعلان بررسی شد.";
             await updateAlerts();
-          })));
+          }));
+          correction.append(acknowledge);
         }
       }
 
@@ -424,7 +508,7 @@
         agentStep.replaceChildren();
         agentAmounts.replaceChildren();
         for (const [part, label] of Object.entries(settlementParts)) {
-          const amount = summary.correction?.settlement_amounts?.[part] ?? 0;
+          const amount = (summary.correction?.settlement_amounts ?? summary.agent_settlement_amounts)?.[part] ?? 0;
           if (!amount) continue;
           const item = group(agentAmounts, "gp-agent-amount");
           item.append(element("span", label), element("strong", money(amount)));
@@ -446,20 +530,14 @@
           }
         } else if (summary.agent_final_review) {
           updateStep("ready", "آمادهٔ تأیید نهایی", "مشتری سفارش را دوباره ارسال کرده است.");
-          if (has("sales")) {
-            agentStep.append(button("تأیید نهایی سفارش", safe(status, async () => {
-              const total = Object.values(summary.correction.settlement_amounts).reduce((sum, amount) => sum + amount, 0);
-              await request("/api/customer-order/approve", {id: Number(id), total});
-              agentStep.replaceChildren();
-              updateStep("ready", "سفارش تأیید شد", "سفارش در فهرست سفارشات کلی قابل مشاهده است.");
-              if (typeof refresh === "function") await refresh();
-              await updateAlerts();
-            })));
+          if (has("sales") && summary.amendment?.status !== "pending") {
+            agentStep.append(button("تأیید نهایی سفارش", safe(status, approve)));
           }
         } else if (summary.correction?.status === "requested") {
           updateStep("pending", "در انتظار ارسال مشتری", "شرایط تسویه برای مشتری ارسال شد.");
         } else if (summary.can_return) {
-          updateStep("pending", "در انتظار بررسی شرایط", "مبلغ هر روش تسویه را بررسی کنید.");
+          updateStep("pending", "در انتظار تصمیم شرکت", "اقلام و شرایط تسویه را بررسی کنید.");
+          if (canApprove) agentStep.append(button("تأیید کل سفارش", safe(status, approve)));
         } else if (summary.correction?.status === "resubmitted") {
           updateStep("ready", "شرایط تسویه ثبت شده است", "");
         } else {
@@ -467,12 +545,14 @@
         }
       }
 
-      if (data.can_return && review?.status !== "requested" && (has("sales") || (agentReview && has("finance")))) {
-        const form = agentReview ? element("details") : correction;
-        if (agentReview) {
-          form.append(element("summary", review?.status === "resubmitted" ? "تغییر شرایط تسویه" : "بررسی شرایط و ارسال"));
-          correction.append(form);
-        }
+      if (canReturn) {
+        const form = element("details");
+        if (agentReview) agentReturnForm = form;
+        const caption = agentReview
+          ? (review?.status === "resubmitted" ? "تغییر شرایط تسویه" : "بررسی شرایط و ارسال")
+          : "ارسال درخواست اصلاح به مشتری";
+        form.append(element("summary", caption));
+        correction.append(form);
         const fields = group(form, "gp-followup-fields");
         let approvedTerms = data.amendment_mixed_terms;
         const amounts = agentReview ? Object.entries(settlementParts)
@@ -501,9 +581,10 @@
               form.remove();
               renderAgentStep(result);
             } else {
-              reason.disabled = true;
-              formStatus.textContent = "درخواست اصلاح برای مشتری ارسال شد.";
+              form.remove();
+              status.textContent = "درخواست اصلاح ارسال شد. در انتظار ارسال مجدد مشتری.";
             }
+            if (typeof refresh === "function") await refresh();
             await updateAlerts();
           })));
         }
@@ -524,9 +605,8 @@
           actions.prepend(approval);
           showApproval();
         }
-      } else if (!review && !agentReview) {
-        status.textContent = "امکان بازگشت این سفارش در وضعیت فعلی وجود ندارد.";
       }
+      if (!overview && activeSection === requestsSection) requests.scrollIntoView({block: "nearest"});
       if (!credit) return;
       const content = group(credit, "gp-followup-list");
       const creditStatus = paymentStatus;
@@ -603,7 +683,7 @@
         if (!content.children.length) content.append(element("p", "هنوز فیشی برای این سفارش ثبت نشده است."));
       };
       showPayments(data);
-      if (modern && (data.proofs?.length || data.repayments?.length || data.credit_amount > 0)) {
+      if (overview && (data.proofs?.length || data.repayments?.length || data.credit_amount > 0)) {
         const actions = root.querySelector(".od2-header-actions");
         if (actions) {
           const jump = element("button", "بررسی فیش‌ها");
@@ -613,7 +693,7 @@
           actions.prepend(jump);
         }
       }
-      if (!modern && activeSection === "payment") credit.scrollIntoView({block: "nearest"});
+      if (!overview && activeSection === "payment") credit.scrollIntoView({block: "nearest"});
     })();
   }
   const shell = document.getElementById("app");
@@ -632,15 +712,14 @@
       if (!ORD.some(order => Number(order.id) === id)) throw new Error("این سفارش در فهرست قابل دسترسی نیست.");
     }
     if (typeof window.openOrderDetails !== "function") throw new Error("جزئیات سفارش در دسترس نیست.");
-    const target = ["credit_proof", "refund"].includes(entry.kind) ? "payment" : "overview";
     dialog.close();
-    try { await window.openOrderDetails(id, target); }
+    try { await window.openOrderDetails(id, "payment"); }
     catch (error) { dialog.showModal(); throw error; }
   }
 
   async function updateAlerts() {
     if (!shell || !trigger || !badge || !dialog || !list || !message) return;
-    const visible = !shell.classList.contains("hidden") && allowed();
+    const visible = !shell.classList.contains("hidden") && typeof has === "function" && has("finance");
     trigger.hidden = !visible;
     if (!visible) {
       if (dialog.open) dialog.close();
@@ -653,7 +732,7 @@
     const session = typeof ME === "undefined" ? null : ME;
     incoming = (async () => {
       try {
-        const result = await request(endpoint + "/alerts");
+        const result = await request(endpoint + "/alerts?scope=payments");
         if (typeof ME !== "undefined" && ME !== session) return;
         const entries = result.items ?? [];
         const count = Number(result.count) || 0;
@@ -662,8 +741,7 @@
         trigger.setAttribute("aria-label", count ? `اعلان‌های سفارش، ${badge.textContent} مورد` : "اعلان‌های سفارش");
         message.textContent = entries.length ? "" : "اعلان تازه‌ای برای بررسی وجود ندارد.";
         list.replaceChildren(...entries.map(entry => {
-          const label = {credit_proof: "فیش واریز اعتباری", refund: "بازگشت وجه", revision: "سفارش اصلاح‌شده",
-            order_edit_review: "ویرایش سفارش · بازبینی تسویه و ارسال", amendment_accepted: "اصلاحیه تأیید شد · رسیدگی مالی و ارسال", agent_settlement: "بررسی تسویه عامل فروش", agent_final_review: "تأیید نهایی سفارش عامل فروش"}[entry.kind] ?? "اعلان سفارش";
+          const label = {credit_proof: "فیش واریز اعتباری", refund: "بازگشت وجه"}[entry.kind] ?? "اعلان مالی";
           const row = element("li");
           row.append(button(label + " · " + entry.number, async () => {
             try { await openAlert(entry); } catch (error) { message.textContent = error.message; }
@@ -686,8 +764,87 @@
     new MutationObserver(() => updateAlerts()).observe(shell, {attributes: true, attributeFilter: ["class"]});
     updateAlerts();
   }
-  function showInOrderList(order) {
-    return !order.agent_settlement_review || order.approval_status === "تأیید شده" || order.status === "لغو شد";
+  const preorderStatus = {
+    "در انتظار تأیید": "در انتظار بررسی",
+    "نیازمند اصلاح": "در انتظار اصلاح مشتری",
+  };
+  const approvalQueueLabel = "سفارشات در انتظار تأیید";
+
+  /** Identify live customer preorders without moving staff-entered orders. */
+  function isPreorder(order) {
+    return !order.deleted && order.status !== "لغو شد" && Number(order.customer_id) > 0 &&
+      ["", "customer"].includes(order.source ?? "") && Object.hasOwn(preorderStatus, order.approval_status);
+  }
+
+  /** Refresh the queue from the same order snapshot used by the Orders page. */
+  function renderPreorders() {
+    const host = document.getElementById("orders");
+    if (!host) return;
+    const visible = allowed();
+    let controls = host.querySelector(".gp-preorder-nav");
+    let panel = host.querySelector("#gpPreorders");
+    if (!visible) {
+      controls?.remove();
+      panel?.remove();
+      host.classList.remove("gp-preorders-open");
+      return;
+    }
+    if (!panel) {
+      controls = element("nav");
+      controls.className = "gp-preorder-nav";
+      controls.setAttribute("aria-label", "نمای سفارش‌ها");
+      panel = element("section");
+      panel.id = "gpPreorders";
+      panel.hidden = true;
+      panel.setAttribute("aria-label", approvalQueueLabel);
+      const orders = button("سفارش‌ها", () => select(false));
+      const message = element("p");
+      message.setAttribute("role", "status");
+      controls.append(message);
+      const preorders = button(approvalQueueLabel, async () => {
+        select(true);
+        message.textContent = "";
+        try { if (typeof refresh === "function") await refresh(); }
+        catch (error) { message.textContent = error.message; }
+      });
+      preorders.id = "gpPreordersButton";
+      preorders.setAttribute("aria-controls", panel.id);
+      function select(show) {
+        orders.setAttribute("aria-pressed", String(!show));
+        preorders.setAttribute("aria-pressed", String(show));
+        panel.hidden = !show;
+        host.classList.toggle("gp-preorders-open", show);
+      }
+      controls.prepend(orders, preorders);
+      host.prepend(controls, panel);
+      select(false);
+    }
+    const orders = typeof ORD === "undefined" ? [] : ORD.filter(isPreorder).reverse();
+    controls.querySelector("#gpPreordersButton").textContent =
+      approvalQueueLabel + " (" + orders.length.toLocaleString("fa-IR") + ")";
+    panel.replaceChildren();
+    if (!orders.length) panel.append(element("p", "سفارشی در انتظار تأیید نیست."));
+    for (const order of orders) {
+      const row = element("article");
+      row.className = "gp-preorder-row";
+      const details = element("div");
+      const customer = [order.number, order.customer_name].filter(Boolean).join(" · ");
+      const amendment = Object.values(order.amendments ?? {}).at(-1);
+      let stage = preorderStatus[order.approval_status];
+      if (amendment?.status === "pending") stage = "در انتظار پاسخ مشتری به اصلاحیه";
+      else if (order.customer_correction?.status === "resubmitted" && order.approval_status === "در انتظار تأیید") {
+        stage = "ارسال مجدد مشتری · در انتظار بررسی";
+      }
+      details.append(element("strong", customer), element("p", stage));
+      if (Number(order.estimated_total) > 0) details.append(element("small", money(order.estimated_total)));
+      const status = element("p");
+      status.setAttribute("role", "status");
+      row.append(details, button("بررسی سفارش", async () => {
+        try { await window.openOrderDetails(Number(order.id), requestsSection); }
+        catch (error) { status.textContent = error.message; }
+      }), status);
+      panel.append(row);
+    }
   }
   const legacyEdit = window.openOrderEdit;
   if (typeof legacyEdit === "function") {
@@ -701,12 +858,13 @@
       }
       amendmentToOpen = Number(id);
       try {
-        await window.openOrderDetails(id, "overview");
+        await window.openOrderDetails(id, requestsSection);
       } catch (error) {
         amendmentToOpen = null;
         window.alert(error.message);
       }
     };
   }
-  window.gpOrderFollowup = {mount, updateAlerts, settlementHtml, showInOrderList};
+  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, renderPreorders,
+    showInOrderList: order => !isPreorder(order)};
 })();

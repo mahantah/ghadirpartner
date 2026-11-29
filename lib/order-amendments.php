@@ -22,6 +22,19 @@ final class GpOrderAmendments
             && in_array($order['source'] ?? 'customer', ['', 'customer'], true);
     }
 
+    /** List models backed by unallocated units in the customer order warehouse. */
+    public function availableModels(array $inventory, int $warehouse): array
+    {
+        $models = [];
+        foreach ($inventory as $unit) {
+            if (!empty($unit['order_id']) || (int) ($unit['warehouse_id'] ?? $warehouse) !== $warehouse) continue;
+            $name = trim((string) ($unit['product'] ?? ''));
+            if ($name !== '') $models[$name] = $name;
+        }
+        natcasesort($models);
+        return array_values($models);
+    }
+
     /** Give staff a prefilled form from the recorded version and expose the latest proposal. */
     public function summary(array $order): array
     {
@@ -73,7 +86,7 @@ final class GpOrderAmendments
     }
 
     /** Record or resend a proposal without touching operational totals, payments or shipping. */
-    public function propose(array &$order, array $request, string $key, string $reason, string $now): array
+    public function propose(array &$order, array $request, string $key, string $reason, string $now, ?array $availableModels = null): array
     {
         if (!$this->eligible($order)) throw new DomainException('این سفارش برای اصلاحیهٔ مشتری قابل انتخاب نیست.', 409);
         $proposal = $this->validate($request['proposal'] ?? null, $this->shipping($order) !== '');
@@ -88,6 +101,22 @@ final class GpOrderAmendments
         }
         if ($basis !== $this->basis($order)) {
             throw new DomainException('سفارش یا اصلاحیه تغییر کرده است. جزئیات را دوباره باز کنید.', 409);
+        }
+        if ($availableModels !== null) {
+            $currentModels = array_column($this->current($order)['items'], 'product');
+            $used = [];
+            foreach ($proposal['items'] as $position => $item) {
+                $index = array_key_exists('original_index', $item) ? $item['original_index'] : $position;
+                $original = $index !== null && isset($currentModels[$index]) && !isset($used[$index]);
+                if (array_key_exists('original_index', $item) && $index !== null && !$original) {
+                    throw new DomainException('ردیف مرجع سفارش معتبر نیست.', 422);
+                }
+                if (!in_array($item['product'], $availableModels, true)
+                    && (!$original || $currentModels[$index] !== $item['product'])) {
+                    throw new DomainException('مدل انتخاب‌شده در موجودی قابل سفارش نیست.', 409);
+                }
+                if ($original) $used[$index] = true;
+            }
         }
         $settlement = $proposal['settlement'];
         if ($settlement['check_amount'] > 0 && $settlement['credit_amount'] > 0 && $settlement !== $this->mixedTerms($order)) {
@@ -221,6 +250,13 @@ final class GpOrderAmendments
                 'unit' => $unit,
                 'type' => $row['type'], 'switch' => $this->text($row['switch'] ?? '', false),
             ];
+            if (array_key_exists('original_index', $row)) {
+                $index = $row['original_index'];
+                if ($index !== null && (!is_int($index) || $index < 0)) {
+                    throw new DomainException('ردیف مرجع سفارش معتبر نیست.', 422);
+                }
+                $items[count($items) - 1]['original_index'] = $index;
+            }
         }
         $total = $this->amount($input['total'] ?? null, 0, $this->policy['max_amount']);
         $remaining = $total;
