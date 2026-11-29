@@ -43,10 +43,19 @@ final class GpOrderFollowup
         return new GpOrderAmendments($this->policy);
     }
 
-    /** Validate and record a staff correction proposal. */
-    public function proposeAmendment(array &$order, array $request, string $now): array
+    /** Read stock from the same configured warehouse as the customer catalog. */
+    public function amendmentModels(array $state): array
     {
-        return $this->amendments()->propose($order, $request, $this->requestKey($request), $this->note($request, true), $now);
+        $policy = json_decode((string) file_get_contents(dirname(__DIR__).'/config/portal-stock.yaml'), true, 512, JSON_THROW_ON_ERROR);
+        $warehouse = $policy['wholesale_warehouse_id'] ?? null;
+        if (!is_int($warehouse) || $warehouse < 1) throw new RuntimeException('Invalid portal stock policy.');
+        return $this->amendments()->availableModels($state['inventory'] ?? [], $warehouse);
+    }
+
+    /** Validate and record a staff correction proposal. */
+    public function proposeAmendment(array &$order, array $request, string $now, ?array $availableModels = null): array
+    {
+        return $this->amendments()->propose($order, $request, $this->requestKey($request), $this->note($request, true), $now, $availableModels);
     }
 
     /** Retain all uploaded files once the order transaction commits. */

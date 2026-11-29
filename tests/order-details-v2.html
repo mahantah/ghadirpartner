@@ -151,7 +151,7 @@ try{
   ORD[0].approval_status=approvalStatus;
   amendmentFixture={
     can_approve:true,can_return:true,can_propose_amendment:true,estimated_total:245000000,
-    amendment_basis:'demo-revision',amendment_current:{
+    amendment_basis:'demo-revision',amendment_models:['I80'],amendment_current:{
       invoice:'رسمی',shipping:'پیک',address:'نشانی نمونه',total:245000000,
       settlement:{cash_amount:245000000,check_amount:0,credit_amount:0,wallet_amount:0},
       items:[
@@ -165,13 +165,15 @@ try{
   const editor=document.querySelector('[data-order-amendment-editor]');
   const itemRows=editor.querySelectorAll('.gp-amendment-item');
   check(editor.open&&itemRows.length===2&&Array.from(itemRows).every(item=>!item.open),'all item summaries visible');
-  check(itemRows[0].querySelector('summary').textContent.includes('ایران‌کیش'),'switch shown in compact summary');
+  check(!itemRows[0].textContent.includes('ایران‌کیش')&&!itemRows[0].textContent.includes('سوییچ'),'switch omitted from editor');
   itemRows[0].open=true;
-  const [product,quantity,unit,panelSwitch]=itemRows[0].querySelectorAll('input');
-  product.value='I80';quantity.value='۲';unit.value='۱۴۰۰۰۰۰۰';panelSwitch.value='پرداخت نوین';
-  itemRows[0].querySelector('select').value='agent';
-  panelSwitch.dispatchEvent(new Event('input',{bubbles:true}));
-  check(itemRows[0].querySelector('summary').textContent.includes('۲ عدد'),'item summary reflects edits');
+  const [quantity,unit]=itemRows[0].querySelectorAll('input');
+  const [product,type]=itemRows[0].querySelectorAll('select');
+  check(Array.from(product.options).map(option=>option.value).join(',')===',I80,I90','models are limited to stock and the current model');
+  product.value='I80';quantity.value='۲';unit.value='۱۴۰۰۰۰۰۰';type.value='agent';
+  unit.dispatchEvent(new Event('input',{bubbles:true}));
+  const comparison=itemRows[0].querySelector('summary').textContent;
+  check(comparison.includes('۲۰ عدد ← ۲ عدد')&&comparison.includes('۱۰٬۰۰۰٬۰۰۰ تومان ← ۱۴٬۰۰۰٬۰۰۰ تومان'),'original and proposed quantity and unit price');
   const addItem=Array.from(editor.querySelectorAll('button')).find(btn=>btn.textContent==='افزودن قلم');
   addItem.click();
   const newItem=editor.querySelector('.gp-amendment-item:last-child');
@@ -181,8 +183,8 @@ try{
   Array.from(editor.querySelectorAll('button')).find(btn=>btn.textContent==='ارسال اصلاحیه به اپ مشتری').click();
   await new Promise(resolve=>setTimeout(resolve,0));
   check(JSON.stringify(amendmentAction?.proposal.items)===JSON.stringify([
-    {product:'I80',quantity:2,unit:14000000,type:'agent',switch:'پرداخت نوین'},
-    amendmentFixture.amendment_current.items[1],
+    {product:'I80',quantity:2,unit:14000000,type:'agent',original_index:0,switch:''},
+    {product:'H9',quantity:5,unit:9000000,type:'serial',original_index:1,switch:''},
   ]),'all edited and untouched lines sent in the amendment');
   closeOrderDetails();
   amendmentFixture=null;

@@ -14,6 +14,11 @@ $testState = [
         'estimated_total' => 800,
     ]],
     'customers' => [['id' => 1, 'name' => 'Owner'], ['id' => 2, 'name' => 'Other']],
+    'inventory' => [
+        ['product' => 'Available', 'warehouse_id' => 1],
+        ['product' => 'Allocated', 'warehouse_id' => 1, 'order_id' => 9],
+        ['product' => 'Other branch', 'warehouse_id' => 2],
+    ],
     'users' => [
         ['id' => 1, 'roles' => ['customer'], 'active' => true, 'customer_id' => 1],
         ['id' => 2, 'roles' => ['customer'], 'active' => true, 'customer_id' => 2],
@@ -45,7 +50,7 @@ function input(): array {
             'basis' => $workflow->amendments()->summary($testState['orders'][0])['amendment_basis'],
             'note' => 'اصلاح مبلغ',
             'proposal' => [
-                'items' => [['product' => 'Fixture', 'quantity' => 1, 'unit' => 750, 'type' => 'serial']],
+                'items' => [['product' => 'Available', 'quantity' => 1, 'unit' => 750, 'type' => 'serial', 'original_index' => 0]],
                 'total' => 750, 'invoice' => 'غیررسمی', 'shipping' => 'پیک',
                 'settlement' => ['cash_amount' => 750, 'check_amount' => 0, 'credit_amount' => 0, 'wallet_amount' => 0],
             ],
@@ -68,6 +73,8 @@ function out(array $result): void {
     if ($mode === 'amendment') {
         $message = $testState['portal_messages'][str_repeat('d', 32)] ?? [];
         if (($result['amendment']['difference'] ?? null) !== -50
+            || ($result['amendment_models'] ?? []) !== ['Available']
+            || ($result['amendment']['items'][0]['product'] ?? '') !== 'Available'
             || array_keys($message['targets'] ?? []) !== [1] || !$message['app'] || $message['sms']
             || $testState['orders'][0]['estimated_total'] !== 800) {
             throw new RuntimeException('The separate amendment and its app notification must be committed together.');

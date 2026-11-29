@@ -65,11 +65,11 @@
     });
     return node;
   }
-  function field(form, label, value = "", isAmount = false, multiline = true) {
+  function field(form, label, value = "", isAmount = false) {
     const wrapper = element("label");
     wrapper.className = "gp-followup-field";
     wrapper.append(element("span", label));
-    const input = element(isAmount || !multiline ? "input" : "textarea");
+    const input = element(isAmount ? "input" : "textarea");
     input.value = String(value);
     if (isAmount) input.inputMode = "numeric";
     else input.maxLength = 500;
@@ -203,7 +203,7 @@
       const lines = element("ul");
       for (const row of pending.items) {
         lines.append(element("li", row.product + " · " + purchaseTypes[row.type] + " · " + row.quantity.toLocaleString("fa-IR") +
-          " عدد × " + money(row.unit) + (row.switch ? " · " + row.switch : "")));
+          " عدد × " + money(row.unit)));
       }
       panel.append(lines);
       panel.append(element("p", Object.entries(settlementParts).map(([key, label]) =>
@@ -257,7 +257,8 @@
     const initial = terms ? {...original, settlement: terms, total: Object.values(terms).reduce((a, b) => a + b, 0)} : original;
     const rows = group(editor, "gp-amendment-items");
     const items = new Map();
-    const add = row => {
+    const add = (row, originalIndex) => {
+      const before = data.amendment_current.items[originalIndex];
       const item = element("details");
       item.className = "gp-amendment-item";
       const summary = element("summary");
@@ -267,29 +268,42 @@
       item.append(summary);
       rows.append(item);
       const line = group(item, "gp-followup-fields gp-amendment-item-fields");
-      const product = field(line, "نام کالا", row.product ?? "", false, false);
-      const quantity = field(line, "تعداد", row.quantity ?? 1, true);
-      const unit = field(line, "قیمت واحد (تومان)", row.unit ?? 0, true);
+      const models = new Set(data.amendment_models ?? []);
+      const options = Object.fromEntries(Array.from(models, model => [model, model]));
+      if (before?.product && !models.has(before.product)) {
+        options[before.product] = before.product + " (مدل فعلی سفارش)";
+      }
+      const product = choice(line, "مدل دستگاه", options, row.product);
+      const quantity = field(line, "تعداد جدید", row.quantity ?? 1, true);
+      const unit = field(line, "قیمت واحد جدید (تومان)", row.unit ?? 0, true);
       const type = choice(line, "نوع خرید", purchaseTypes, row.type);
-      const panelSwitch = field(line, "سوییچ", row.switch ?? "", false, false);
+      const comparison = element("p");
+      comparison.className = "gp-amendment-comparison";
+      line.prepend(comparison);
+      const shownAmount = (input, minimum, format) => {
+        try { return format(enteredAmount(input, minimum)); }
+        catch { return "—"; }
+      };
+      const count = value => value.toLocaleString("fa-IR") + " عدد";
       const updateSummary = () => {
-        name.textContent = product.value.trim() || "قلم جدید";
-        const count = Number(ascii(quantity.value));
-        const price = Number(ascii(unit.value));
-        caption.textContent = [
-          count > 0 ? count.toLocaleString("fa-IR") + " عدد" : "",
-          unit.value.trim() && Number.isFinite(price) ? money(price) + " / واحد" : "",
-          purchaseTypes[type.value],
-          panelSwitch.value.trim(),
-        ].filter(Boolean).join(" · ");
+        name.textContent = product.value || row.product || "قلم جدید";
+        const previousCount = before ? count(before.quantity) : "—";
+        const previousUnit = before ? money(before.unit) : "—";
+        const values = [
+          "تعداد: " + previousCount + " ← " + shownAmount(quantity, 1, count),
+          "قیمت واحد: " + previousUnit + " ← " + shownAmount(unit, 0, money),
+        ];
+        caption.textContent = values.join(" · ");
+        comparison.textContent = "فعلی و پیشنهادی: " + caption.textContent;
       };
       line.addEventListener("input", updateSummary);
       updateSummary();
       items.set(item, () => {
         try {
-          if (!product.value.trim() || !type.value) throw new Error("نام کالا و نوع خرید را مشخص کنید.");
+          if (!product.value || !type.value) throw new Error("مدل دستگاه و نوع خرید را مشخص کنید.");
           return {product: product.value, quantity: enteredAmount(quantity), unit: enteredAmount(unit, 0),
-            type: type.value, switch: panelSwitch.value};
+            type: type.value, original_index: originalIndex,
+            switch: product.value === before?.product ? before.switch : ""};
         } catch (error) {
           item.open = true;
           summary.focus();
@@ -305,11 +319,11 @@
       return item;
     };
     const addItem = button("افزودن قلم", () => {
-      const item = add({});
+      const item = add({}, null);
       item.open = true;
-      item.querySelector("input").focus();
+      item.querySelector("select").focus();
     });
-    initial.items.forEach(add);
+    initial.items.forEach((row, index) => add(row, Object.hasOwn(row, "original_index") ? row.original_index : index));
     editor.append(addItem);
     const termsEditor = element("details");
     termsEditor.className = "gp-amendment-terms";

@@ -69,6 +69,13 @@
 .gp-amendment-item summary, .gp-amendment-terms summary { color: #102a43; cursor: pointer; overflow-wrap: anywhere; }
 .gp-amendment-item summary small { display: block; padding-inline-start: 1rem; margin-block-start: .15rem; }
 .gp-amendment-item-fields, .gp-amendment-terms .gp-followup-fields { margin-block-start: .65rem; }
+.gp-amendment-comparison {
+  grid-column: 1 / -1;
+  padding: .45rem .65rem;
+  background: #fff4e7;
+  color: #102a43;
+  overflow-wrap: anywhere;
+}
 .gp-amendment-terms { margin-block: .75rem; }
 [data-order-followup-mounted] details { border-top: 1px solid #dce5ef; padding-block-start: .65rem; }
 [data-order-followup-mounted] summary { color: #102a43; cursor: pointer; font-weight: 700; }

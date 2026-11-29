@@ -25,7 +25,7 @@ $orderId = $m === 'POST' ? ($request['order_id'] ?? null) : filter_input(INPUT_G
 if (!is_int($orderId) || $orderId < 1) fail('شماره سفارش معتبر نیست.', 422);
 
 if ($m === 'GET') {
-    out(db(false, static function (array $state) use ($followup, $orderId, $customerId, $p, $finance): array {
+    out(db(false, static function (array $state) use ($followup, $orderId, $customerId, $p, $finance, $sales): array {
         try {
             $order = $state['orders'][$followup->index($state, $orderId, $customerId)];
             if ($p === '/api/order-followup/document') {
@@ -35,6 +35,9 @@ if ($m === 'GET') {
                 return $followup->document($order, $token);
             }
             $summary = $followup->summary($order);
+            if ($sales && $customerId === 0 && $summary['can_propose_amendment']) {
+                $summary['amendment_models'] = $followup->amendmentModels($state);
+            }
             if ($customerId > 0) {
                 $summary['wallet'] = (new GpOrderWallet())->read($state, $customerId);
                 unset($summary['order_edit_review'], $summary['amendment_basis'], $summary['amendment_current'], $summary['can_propose_amendment'], $summary['amendment_mixed_terms'], $summary['agent_cash_pending'], $summary['can_approve']);
@@ -84,10 +87,11 @@ $result = db(true, static function (array &$state) use ($followup, $request, $ac
             if (!is_string($basis)) fail('نسخهٔ سفارش معتبر نیست.', 422);
             $amendments = $followup->amendments();
             $amendments->approveMixedTerms($order, $basis, $request['settlement'] ?? null, $actorId, now());
-            return ['order_id' => $orderId] + $amendments->summary($order);
+            return ['order_id' => $orderId, 'amendment_models' => $followup->amendmentModels($state)] + $amendments->summary($order);
         }
         if ($action === 'propose_amendment') {
-            $proposal = $followup->proposeAmendment($order, $request, now());
+            $models = $followup->amendmentModels($state);
+            $proposal = $followup->proposeAmendment($order, $request, now(), $models);
             $id = (int) $order['customer_id'];
             $config = json_decode((string) file_get_contents(dirname(__DIR__).'/config/portal-messages.yaml'), true, 512, JSON_THROW_ON_ERROR);
             $messages = new GpPortalMessages($config);
@@ -98,7 +102,7 @@ $result = db(true, static function (array &$state) use ($followup, $request, $ac
                 'body' => 'اصلاحیهٔ شماره '.$proposal['version'].' با مبلغ نهایی '.number_format($proposal['total'])." تومان. برای مشاهده و اعلام نظر، جزئیات سفارش را از «سفارش‌های من» باز کنید.",
                 'recipients' => [$id], 'app' => true, 'sms' => false,
             ], $audience, $actorId, now());
-            return ['order_id' => $orderId] + $followup->amendments()->summary($order);
+            return ['order_id' => $orderId, 'amendment_models' => $models] + $followup->amendments()->summary($order);
         }
         if ($amendmentPart !== null || in_array($action, ['accept_amendment', 'reject_amendment'], true)) {
             $id = $request['amendment_id'] ?? null;
