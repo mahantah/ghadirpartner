@@ -95,9 +95,14 @@ function gpOdShippingHtml(o,c){
   const snapshot=gpOdText(o.shipping_address)||[d.province,d.city,d.address].map(gpOdText).filter(Boolean).join(' - ');
   const current=[c.province,c.city,c.address].map(gpOdText).filter(Boolean).join(' - ');
   const ship=shipHistory(o),panels=gpOdList(o.panels).length?o.panels:(o.psp?[o.psp]:[]);
+  // Checkout already stores a Jalali date. Localize its digits without reparsing it.
+  const suggestedDate=typeof o.suggested_shipping_date==='string'
+    ? o.suggested_shipping_date.replace(/[0-9]/g,digit=>Number(digit).toLocaleString('fa-IR'))
+    : '';
   return '<div class="od2-grid">'+gpOdCard('نشانی و ارسال',gpOdFields(
     gpOdField('عنوان نشانی انتخاب‌شده',d.title)+gpOdField(snapshot?'نشانی ثبت‌شده سفارش':'نشانی فعلی پرونده مشتری',snapshot||current)+
     gpOdField('کدپستی سفارش',d.postal_code)+gpOdField('روش ارسال',o.shipping_type)+
+    gpOdField('تاریخ پیشنهادی ارسال مشتری',suggestedDate)+
     gpOdField('وضعیت سفارش',o.status)+gpOdField('زمان ارسال',gpOdDate(ship&&ship.at),true)+
     gpOdField('کد مرسوله',o.tracking_code)+(o.shipping_type==='پیک'?gpOdField('نام پیک',o.courier_name)+gpOdField('شماره تماس پیک',o.courier_phone):'')+gpOdField('ثبت در پنل',panels.map(gpOdText).join('، '))
   ))+gpOdCard('فرستنده و سایر اطلاعات',gpOdFields(
