@@ -256,6 +256,12 @@
     const terms = data.amendment_mixed_terms;
     const initial = terms ? {...original, settlement: terms, total: Object.values(terms).reduce((a, b) => a + b, 0)} : original;
     const rows = group(editor, "gp-amendment-items");
+    const preview = group(editor, "gp-amendment-invoice");
+    preview.append(element("h4", "پیش‌نمایش فاکتور پیشنهادی"));
+    const invoiceItems = element("ul");
+    const invoiceTotal = element("p");
+    invoiceTotal.setAttribute("aria-live", "polite");
+    preview.append(invoiceItems, invoiceTotal);
     const items = new Map();
     const add = (row, originalIndex) => {
       const before = data.amendment_current.items[originalIndex];
@@ -296,9 +302,12 @@
         caption.textContent = values.join(" · ");
         comparison.textContent = "فعلی و پیشنهادی: " + caption.textContent;
       };
-      line.addEventListener("input", updateSummary);
+      line.addEventListener("input", () => {
+        updateSummary();
+        updateInvoice(true);
+      });
       updateSummary();
-      items.set(item, () => {
+      const read = () => {
         try {
           if (!product.value || !type.value) throw new Error("مدل دستگاه و نوع خرید را مشخص کنید.");
           return {product: product.value, quantity: enteredAmount(quantity), unit: enteredAmount(unit, 0),
@@ -309,11 +318,13 @@
           summary.focus();
           throw error;
         }
-      });
+      };
+      items.set(item, {read, product, quantity, unit});
       line.append(button("حذف قلم", () => {
         const next = item.nextElementSibling ?? item.previousElementSibling;
         items.delete(item);
         item.remove();
+        updateInvoice(true);
         (next?.querySelector("summary") ?? addItem).focus();
       }));
       return item;
@@ -322,9 +333,10 @@
       const item = add({}, null);
       item.open = true;
       item.querySelector("select").focus();
+      updateInvoice(true);
     });
     initial.items.forEach((row, index) => add(row, Object.hasOwn(row, "original_index") ? row.original_index : index));
-    editor.append(addItem);
+    preview.before(addItem);
     const termsEditor = element("details");
     termsEditor.className = "gp-amendment-terms";
     termsEditor.append(element("summary", "فاکتور، ارسال و مبالغ تسویه"));
@@ -336,6 +348,53 @@
     const total = field(fields, "مبلغ نهایی فاکتور (تومان)", initial.total, true);
     const parts = Object.entries(settlementParts).map(([key, label]) =>
       [key, field(fields, label + " (تومان)", initial.settlement[key], true)]);
+    const cash = parts.find(([key]) => key === "cash_amount")[1];
+    const otherParts = parts.filter(([key]) => key !== "cash_amount").map(([, input]) => input);
+    const cashOnly = !terms && initial.settlement.cash_amount === initial.total &&
+      otherParts.every(input => Number(input.value) === 0);
+    const subtotal = initial.items.reduce((sum, item) => sum + item.quantity * item.unit, 0);
+    let adjustment = initial.total - subtotal;
+    const validAmount = (input, minimum) => {
+      try { return enteredAmount(input, minimum); }
+      catch { return null; }
+    };
+    /** Recalculate the proposal from complete lines while retaining existing invoice adjustments. */
+    function updateInvoice(reprice) {
+      let itemTotal = 0;
+      let complete = items.size > 0;
+      invoiceItems.replaceChildren();
+      for (const {product, quantity, unit} of items.values()) {
+        const qty = validAmount(quantity, 1);
+        const price = validAmount(unit, 0);
+        const lineTotal = qty === null || price === null ? NaN : qty * price;
+        if (!product.value || !Number.isSafeInteger(lineTotal) || !Number.isSafeInteger(itemTotal + lineTotal)) {
+          complete = false;
+          continue;
+        }
+        itemTotal += lineTotal;
+        const line = element("li");
+        line.append(element("strong", product.value),
+          element("span", qty.toLocaleString("fa-IR") + " عدد × " + money(price)),
+          element("span", money(lineTotal)));
+        invoiceItems.append(line);
+      }
+      const proposed = Math.max(0, itemTotal + adjustment);
+      if (complete && Number.isSafeInteger(proposed)) {
+        if (reprice) {
+          total.value = String(proposed);
+          if (cashOnly && otherParts.every(input => validAmount(input, 0) === 0)) cash.value = total.value;
+        } else {
+          const manual = validAmount(total, 0);
+          if (manual !== null) adjustment = manual - itemTotal;
+        }
+      }
+      const finalTotal = validAmount(total, 0);
+      invoiceTotal.textContent = complete && finalTotal !== null
+        ? "جمع اقلام " + money(itemTotal) + " · مبلغ نهایی پیشنهادی " + money(finalTotal)
+        : "مدل، تعداد و قیمت همه اقلام را تکمیل کنید.";
+    }
+    total.addEventListener("input", () => updateInvoice(false));
+    updateInvoice(false);
     const note = field(editor, "توضیح اصلاحیه برای مشتری");
     let retry = null;
     const saveStatus = element("p");
@@ -345,9 +404,13 @@
       const proposal = {
         invoice: invoice.value, shipping: shipping.value, address: address.value, total: enteredAmount(total, 0),
         settlement: Object.fromEntries(parts.map(([key, input]) => [key, enteredAmount(input, 0)])),
-        items: Array.from(items.values(), read => read()),
+        items: Array.from(items.values(), item => item.read()),
       };
       if (!note.value.trim() || !proposal.items.length) throw new Error("اقلام و توضیح اصلاحیه را وارد کنید.");
+      if (Object.values(proposal.settlement).reduce((sum, amount) => sum + amount, 0) !== proposal.total) {
+        termsEditor.open = true;
+        throw new Error("مبالغ تسویه را با مبلغ نهایی پیشنهادی برابر کنید.");
+      }
       const signature = JSON.stringify([proposal, note.value]);
       if (retry?.signature !== signature) retry = {signature, key: requestId()};
       const response = await send("propose_amendment", {
@@ -863,7 +926,8 @@
   /** Refresh the separate menu page from the same order snapshot as the Orders list. */
   function renderPreorders() {
     const ordersPage = document.getElementById("orders");
-    const orderNav = document.querySelector(".topnav #gpOrders") ?? document.querySelector('.topnav [data-tab="orders"]');
+    const orderGroup = document.querySelector(".topnav #gpOrders");
+    const orderNav = orderGroup?.querySelector(".nav-submenu") ?? document.querySelector('.topnav [data-tab="orders"]');
     if (!ordersPage || !orderNav) return;
     let control = document.getElementById("gpPreordersButton");
     let panel = document.getElementById(queueId);
@@ -885,8 +949,10 @@
       control.id = "gpPreordersButton";
       control.dataset.tab = queueId;
       control.setAttribute("aria-controls", queueId);
-      orderNav.after(control);
     }
+    if (orderGroup && orderNav.parentElement === orderGroup) {
+      if (control.parentElement !== orderNav) orderNav.append(control);
+    } else if (control.previousElementSibling !== orderNav) orderNav.after(control);
     if (!panel) {
       panel = element("section");
       panel.id = queueId;

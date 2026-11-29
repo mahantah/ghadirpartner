@@ -73,6 +73,7 @@ function out(array $result): void {
     if ($mode === 'amendment') {
         $message = $testState['portal_messages'][str_repeat('d', 32)] ?? [];
         if (($result['amendment']['difference'] ?? null) !== -50
+            || strpos($message['body'] ?? '', 'Available · 1 عدد × 750 تومان = 750 تومان') === false
             || ($result['amendment_models'] ?? []) !== ['Available']
             || ($result['amendment']['items'][0]['product'] ?? '') !== 'Available'
             || array_keys($message['targets'] ?? []) !== [1] || !$message['app'] || $message['sms']
