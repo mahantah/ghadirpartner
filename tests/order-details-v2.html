@@ -12,13 +12,14 @@ button,a{font:inherit;cursor:pointer}.hidden{display:none!important}
 .preview-label{padding:18px}h1{font-size:18px}
 </style></head><body>
 <div class="preview-label"><h1>نمای پیشنهادی جزئیات سفارش</h1><p>تمام اطلاعات و تصویر این صفحه ساختگی و صرفاً برای نمایش طراحی است.</p><button id="opener" class="btn2">مشاهده سفارش نمونه</button></div>
-<div id="app"><button id="gpOrderAlerts" type="button" hidden>اعلان‌ها<span id="gpOrderAlertsCount"></span></button></div>
-<section id="orders"><div id="ordinaryOrders">سفارش‌های ثبت‌شده</div></section>
+<div id="app"><nav class="topnav"><button data-tab="orders">سفارشات</button></nav><button id="gpOrderAlerts" type="button" hidden>اعلان‌ها<span id="gpOrderAlertsCount"></span></button></div>
+<section id="orders" class="tab"><div id="ordinaryOrders">سفارش‌های ثبت‌شده</div></section>
 <dialog id="gpOrderAlertsDialog"><p id="gpOrderAlertsStatus"></p><ul id="gpOrderAlertsList"></ul></dialog>
 <div id="orderDetailOverlay" class="order-detail-overlay hidden"><div class="order-detail-drawer"><div id="orderDetailBody"></div></div></div>
 <output id="result"></output>
 <script>
 const $=id=>document.getElementById(id);
+function show(id){document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('hidden',tab.id!==id));}
 let role='admin';
 const has=r=>role==='admin'||role===r;
 const jalaliDateTime=s=>s||'';
@@ -125,29 +126,41 @@ try{
   check(!$('gpOrderAlertsList').querySelector('button'),'no preorder in bell');
   $('gpOrderAlertsDialog').close();
   window.gpOrderFollowup.renderPreorders();
-  check($('gpPreordersButton').textContent.startsWith('سفارشات در انتظار تأیید'),'approval queue label');
+  check($('gpPreordersButton').textContent.startsWith('در انتظار تأیید'),'approval queue label');
+  check($('gpPreordersButton').previousElementSibling.dataset.tab==='orders','queue is next to orders in the menu');
   check(!window.gpOrderFollowup.showInOrderList(ORD[0]),'pending customer order omitted from ordinary orders');
   $('gpPreordersButton').click();
-  check(!$('gpPreorders').hidden&&getComputedStyle($('ordinaryOrders')).display==='none','preorder tab isolates the queue');
-  $('gpPreorders').querySelector('button').click();
-  check(gpOdCurrent==='requests','preorder opens the decisions tab');
+  check(!$('gpPreorders').classList.contains('hidden')&&$('orders').classList.contains('hidden'),'queue and orders are separate pages');
+  ORD.push({...ORD[0],id:2,number:'DEMO-000002',customer_name:'فروشگاه بهار'});
+  window.gpOrderFollowup.renderPreorders();
+  const queueSearch=$('gpPreorders').querySelector('input[type="search"]');
+  queueSearch.value='بهار';
+  queueSearch.dispatchEvent(new Event('input'));
+  check($('gpPreorders').querySelectorAll('.gp-preorder-row').length===1&&$('gpPreorders').querySelector('.gp-preorder-detail').dataset.orderId==='2','search and second selection update inline details');
+  ORD.pop();
+  queueSearch.value='';
+  queueSearch.dispatchEvent(new Event('input'));
   await new Promise(resolve=>setTimeout(resolve,0));
-  const agentForm=document.querySelector('[data-od2-panel="requests"] details');
-  agentForm.open=true;
+  const queue=$('gpPreorders');
+  const editPanel=queue.querySelector('.gp-preorder-edit');
+  check(queue.querySelector('.gp-preorder-row').getAttribute('aria-pressed')==='true'&&$('orderDetailOverlay').classList.contains('hidden'),'selection opens inline');
+  check(editPanel.hidden,'correction options start closed');
+  const edit=queue.querySelector('.gp-preorder-edit-button');
+  check(edit.textContent==='اصلاح سفارش'&&queue.querySelector('[data-gp-queue-approve]').textContent==='تأیید سفارش','distinct decision buttons');
+  edit.click();
+  check(!editPanel.hidden&&edit.getAttribute('aria-expanded')==='true','correction options open on demand');
+  const agentForm=editPanel.querySelector('details');
   agentForm.querySelector('textarea').value='شرایط پیشنهادی برای مشتری';
   agentForm.querySelector('.gp-followup-actions button:not([hidden])').click();
   await new Promise(resolve=>setTimeout(resolve,0));
   check(sentAction?.action==='return'&&sentAction.settlement_amounts.cash_amount===245000000,'conditions sent through the existing action');
-  check(document.querySelector('.gp-agent-step').textContent.includes('در انتظار ارسال مشتری'),'next step displayed after sending');
   check(!agentForm.isConnected,'sent form closes');
-  closeOrderDetails();
-  $('gpPreorders').querySelector('button').click();
   await new Promise(resolve=>setTimeout(resolve,0));
   const approvalStatus=ORD[0].approval_status;
-  document.querySelector('.gp-agent-step button').click();
+  queue.querySelector('[data-gp-queue-approve]').click();
   await new Promise(resolve=>setTimeout(resolve,0));
   check(approvedAction?.id===1&&approvedAction.total===245000000,'whole order approval uses the original invoice');
-  check(!$('gpPreorders').querySelector('article')&&window.gpOrderFollowup.showInOrderList(ORD[0]),'approved order leaves the queue');
+  check(!queue.querySelector('.gp-preorder-row')&&window.gpOrderFollowup.showInOrderList(ORD[0]),'approved order leaves the queue');
   ORD[0].approval_status=approvalStatus;
   amendmentFixture={
     can_approve:true,can_return:true,can_propose_amendment:true,estimated_total:245000000,

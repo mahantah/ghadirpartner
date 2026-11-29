@@ -34,7 +34,7 @@ class NativeOrderPatchTest:
         )
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css?v=1">\n'
         styles = stage.stage_followup_styles(stylesheet + shipping + stylesheet + dock)
-        assert styles == stylesheet.replace("?v=3", "?v=8") + shipping + dock
+        assert styles == stylesheet.replace("?v=3", "?v=9") + shipping + dock
         assert stage.stage_followup_styles(styles) == styles
         drawer = (
             "  const sections=[['overview','خلاصه'],['history','تاریخچه']];\n"
