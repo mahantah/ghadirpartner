@@ -1,0 +1,64 @@
+name: Read-only accepted amendment quantity audit
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [work/apply-approved-order-quantities]
+    paths: ['.github/workflows/audit-amendment-quantities.yml', 'scripts/audit-amendment-quantities.php']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghadirpartner-production-web
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/audit-amendment-quantities'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the temporary aggregate probe
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          PROBE_TTL_SECONDS: '180'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v lftp >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq lftp; }
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          file="__gp_quantity_audit_${GITHUB_RUN_ID}_$(openssl rand -hex 12).php"
+          stage="$(mktemp)"
+          expiry="$(($(date +%s) + PROBE_TTL_SECONDS))"
+          {
+            cat lib/order-amendments.php
+            tail -n +3 scripts/audit-amendment-quantities.php |
+              sed -e "s/__PROBE_TOKEN__/$token/" -e "s/__PROBE_EXPIRES__/$expiry/"
+          } > "$stage"
+          php -l "$stage"
+          transfer() {
+            lftp <<EOF
+          set cmd:fail-exit yes
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate yes
+          open -p 21 "$FTP_SERVER"
+          user "$FTP_USERNAME" "$FTP_PASSWORD"
+          $1
+          bye
+          EOF
+          }
+          cleanup() {
+            rm -f "$stage"
+            transfer "rm /$file"
+          }
+          trap cleanup EXIT
+          transfer "put $stage -o /$file"
+          curl -fsS --max-time 55 -X POST -H "X-GP-Audit-Token: $token" "https://ghadirpartner.ir/$file" |
+            python3 -c 'import json,sys; report=json.load(sys.stdin); assert report["ok"] and report["read_only"]; print("AMENDMENT_QUANTITY_AUDIT",json.dumps(report))'
