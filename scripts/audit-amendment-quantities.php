@@ -48,6 +48,7 @@ final class GpAmendmentQuantityAudit
                     'status' => $status,
                     'registered_units' => array_sum($registered),
                     'accepted_units' => $accepted === null ? null : array_sum(self::quantities($accepted['items'] ?? [], 'quantity')),
+                    'reconciliation' => $accepted === null ? null : self::inspectOrder($order, $accepted, $inventory, $pending),
                 ];
             }
         }
@@ -60,6 +61,42 @@ final class GpAmendmentQuantityAudit
             if (($revision['status'] ?? '') === 'accepted') return $revision;
         }
         return null;
+    }
+
+    private static function inspectOrder(array $order, array $accepted, array $inventory, bool $pending): array
+    {
+        $hash = new ReflectionMethod(GpOrderAmendments::class, 'orderHash');
+        $hash->setAccessible(true);
+        $copy = $order;
+        $id = array_search($accepted, $copy['amendments'], true);
+        $copy['amendments'][$id]['order_hash'] = $hash->invoke(null, $copy);
+        $withoutHistoricalHash = GpOrderAmendments::applyAcceptedQuantities($copy, $inventory);
+        $products = array_keys(self::quantities($order['items'] ?? [], 'qty')
+            + self::quantities($accepted['items'] ?? [], 'quantity')
+            + self::quantities($order['purchase_items'] ?? [], 'qty'));
+        $modelIds = array_flip($products);
+        $lines = static function (array $items, string $field) use ($modelIds): array {
+            return array_map(static function (array $item) use ($modelIds, $field): array {
+                return ['model_index' => $modelIds[$item['product'] ?? $item['name'] ?? ''], 'quantity' => $item[$field] ?? null,
+                    'original_index' => $item['original_index'] ?? null, 'linked_serials' => count($item['serials'] ?? [])];
+            }, $items);
+        };
+        $allocated = [];
+        foreach ($inventory as $item) {
+            if ((int) ($item['order_id'] ?? 0) !== (int) $order['id']) continue;
+            $model = $modelIds[$item['product'] ?? ''] ?? -1;
+            $allocated[$model] = ($allocated[$model] ?? 0) + 1;
+        }
+        return [
+            'stage' => $order['status'] ?? '', 'pending' => $pending,
+            'shipping_evidence' => !empty($order['exit_items']) || !empty($order['exit_device_qty']) || !empty($order['shipment_batches']),
+            'historical_version_matches' => ($accepted['order_hash'] ?? '') === $hash->invoke(null, $order),
+            'applicable_with_current_version_in_memory' => $withoutHistoricalHash,
+            'registered' => $lines($order['items'] ?? [], 'qty'),
+            'purchased' => $lines($order['purchase_items'] ?? [], 'qty'),
+            'accepted' => $lines($accepted['items'] ?? [], 'quantity'),
+            'allocated_by_model_index' => $allocated,
+        ];
     }
 
     private static function quantities(array $items, string $field): array
