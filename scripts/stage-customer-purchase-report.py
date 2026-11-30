@@ -951,7 +951,15 @@ class CustomerPurchaseReportStage:
         app = self._insert(
             app, modal, "${window.gpOrderFollowup?.settlementHtml(o)??''}" + modal
         )
-        return index, app
+        return index, self.stage_status_invoice(app)
+
+    def stage_status_invoice(self, app: str) -> str:
+        """Use the revised invoice for the status dialog's item summary."""
+        return self._insert(
+            app,
+            "${prepItems(o)}",
+            "${window.gpOrderFollowup?.statusItemsHtml?.(o,prepItems(o))??prepItems(o)}",
+        )
 
     def stage_customer_order_display(self, router: str) -> str:
         """Decorate the customer list after its existing authorization and filtering."""
@@ -1043,8 +1051,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=23"></script>'
-        for previous_version in range(1, 23):
+        script = '<script defer src="/assets/order-followup.js?v=24"></script>'
+        for previous_version in range(1, 24):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
