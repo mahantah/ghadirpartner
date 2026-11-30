@@ -94,24 +94,6 @@
     return card.outerHTML + original.outerHTML.replace("</details>", registeredItems + "</details>");
   }
 
-  /** Show revised quantities in the status dialog while retaining native serial controls. */
-  function statusItemsHtml(order, registeredItems) {
-    const revision = order.invoice_amendment;
-    if (!revision?.items?.length) return registeredItems;
-    const summary = element("section");
-    summary.className = "card";
-    const count = revision.items.reduce((sum, item) => sum + Number(item.qty), 0);
-    summary.append(element("strong", revision.label + " · تعداد کل " + count.toLocaleString("fa-IR")));
-    const items = element("ul");
-    for (const item of revision.items) {
-      items.append(element("li", item.product + " · " + Number(item.qty).toLocaleString("fa-IR") + " عدد"));
-    }
-    summary.append(items);
-    const registered = element("details");
-    registered.append(element("summary", "اقلام ثبت‌شده برای آماده‌سازی و مدیریت سریال‌ها"));
-    return summary.outerHTML + registered.outerHTML.replace("</details>", registeredItems + "</details>");
-  }
-
   function updateSettlement(summary) {
     const id = Number(summary.order_id);
     if (!Number.isSafeInteger(id) || id < 1 || !Object.hasOwn(summary, "settlement_progress")) return;
@@ -279,7 +261,7 @@
     panel.append(message);
     const pending = data.amendment;
     const current = data.amendment_current;
-    const originalAdjustment = current ? current.total - amendmentSubtotal(current.items) : 0;
+    const originalAdjustment = current?.invoice_adjustment ?? (current ? current.total - amendmentSubtotal(current.items) : 0);
     if (pending) {
       const status = {pending: "در انتظار پاسخ مشتری", accepted: "تأیید مشتری ثبت شد", rejected: "مشتری اصلاحیه را رد کرد"}[pending.status];
       panel.append(element("p", "نسخهٔ " + pending.version.toLocaleString("fa-IR") + " · " + status));
@@ -1190,6 +1172,6 @@
       }
     };
   }
-  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, orderItemsHtml, invoiceItemsHtml, statusItemsHtml, renderPreorders,
+  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, orderItemsHtml, invoiceItemsHtml, renderPreorders,
     showInOrderList: order => !isPreorder(order)};
 })();

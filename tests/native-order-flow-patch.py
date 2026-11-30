@@ -70,9 +70,22 @@ class NativeOrderPatchTest:
         assert "invoiceItemsHtml?.(o,registered)" in projected
         assert stage.stage_order_details_invoice(projected) == projected
         legacy_app = (self.root / "app.html").read_text()
-        status_app = stage.stage_status_invoice(legacy_app)
-        assert status_app.count("statusItemsHtml?.(o,prepItems(o))") == 1
-        assert stage.stage_status_invoice(status_app) == status_app
+        previous_app = legacy_app.replace(
+            "${prepItems(o)}",
+            "${window.gpOrderFollowup?.statusItemsHtml?.(o,prepItems(o))??prepItems(o)}",
+        )
+        assert stage.stage_status_invoice(previous_app) == legacy_app
+        assert stage.stage_status_invoice(legacy_app) == legacy_app
+        for partner in (False, True):
+            for db in (
+                "function db($write,$fn){return $write?GpCustomerCredit::create()->transaction(true,$fn):ghadir_db(false,$fn);}",
+                "function db(bool $write, callable $fn): mixed { return ghadir_db($write, $fn); }",
+            ):
+                router = stage.stage_amendment_quantities(db, partner=partner)
+                assert router.split("quantityCallback($fn);")[1] == db.split("{")[1]
+                assert (
+                    stage.stage_amendment_quantities(router, partner=partner) == router
+                )
         approval = (
             "if($p==='/api/customer-order/approve')"
             "{(new GpCreditCheckout())->assertApproval($o,$total);}\n"

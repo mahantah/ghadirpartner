@@ -951,14 +951,34 @@ class CustomerPurchaseReportStage:
         app = self._insert(
             app, modal, "${window.gpOrderFollowup?.settlementHtml(o)??''}" + modal
         )
-        return index, self.stage_status_invoice(app)
+        return self.stage_amendment_quantities(index, partner=False), self.stage_status_invoice(app)
 
     def stage_status_invoice(self, app: str) -> str:
-        """Use the revised invoice for the status dialog's item summary."""
+        """Restore the native status form, which now receives the revised quantities."""
         return self._insert(
             app,
-            "${prepItems(o)}",
             "${window.gpOrderFollowup?.statusItemsHtml?.(o,prepItems(o))??prepItems(o)}",
+            "${prepItems(o)}",
+        )
+
+    def stage_amendment_quantities(self, router: str, *, partner: bool) -> str:
+        """Reconcile accepted legacy quantities before the existing state callbacks."""
+        matches = list(
+            re.finditer(
+                r"\bfunction\s+db\s*\(\s*(?:bool\s+)?\$write\s*,\s*(?:callable\s+)?\$fn\s*\)"
+                r"\s*(?::\s*\??\w+\s*)?\{",
+                router,
+            )
+        )
+        if len(matches) != 1:
+            raise ValueError("Expected a single database callback definition for amendment quantities.")
+        signature = matches[0].group()
+        root = "dirname(__DIR__)" if partner else "__DIR__"
+        return self._insert(
+            router,
+            signature,
+            signature + f"require_once {root}.'/lib/order-amendments.php';"
+            "$fn=GpOrderAmendments::quantityCallback($fn);",
         )
 
     def stage_customer_order_display(self, router: str) -> str:
@@ -1051,8 +1071,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=24"></script>'
-        for previous_version in range(1, 24):
+        script = '<script defer src="/assets/order-followup.js?v=25"></script>'
+        for previous_version in range(1, 25):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -1623,7 +1643,7 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
                 self._package / "config/portal-membership.yaml",
                 output / "config/portal-membership.yaml",
             )
-            router = self.stage_customer_order_display(router)
+            router = self.stage_amendment_quantities(self.stage_customer_order_display(router), partner=True)
             (target / "index.php").write_text(
                 self.stage_credit_checkout(
                     self.stage_order_revision(

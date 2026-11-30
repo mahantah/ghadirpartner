@@ -118,6 +118,48 @@ $corrected = $workflow->proposeAmendment($amountFixture, $stale, $now);
 $assert($corrected['total'] === 1100 && $corrected['adjustment'] === -100, 'The line total and explicit discount determine the proposed amount.');
 $assert($review->decide($amountFixture, $corrected['id'], 'accepted', $now)['total'] === 1100,
     'Acceptance must preserve the validated proposed amount.');
+$quantityOrder = [
+    'id' => 355, 'customer_id' => 9, 'status' => 'ثبت شده',
+    'estimated_total' => 22800, 'invoice_type' => 'رسمی', 'shipping_type' => 'پیک',
+    'purchase_items' => [
+        ['product' => 'I90', 'qty' => 200, 'unit_price' => 100, 'line_total' => 20000, 'price_key' => 'serial_51_200'],
+        ['product' => 'Z990', 'qty' => 28, 'unit_price' => 100, 'line_total' => 2800, 'price_key' => 'serial_1_50'],
+    ],
+];
+$quantityOrder['items'] = $quantityOrder['purchase_items'];
+$quantityOrder['items'][1]['serials'] = ['ALLOCATED'];
+$quantityOrder['items'][1]['purchase_lines'] = [$quantityOrder['purchase_items'][1]];
+$quantityRevision = $revision;
+$quantityRevision['basis'] = $review->summary($quantityOrder)['amendment_basis'];
+$quantityRevision['proposal']['items'] = [
+    ['product' => 'I90', 'quantity' => 200, 'unit' => 100, 'type' => 'serial', 'original_index' => 0],
+    ['product' => 'Z990', 'quantity' => 20, 'unit' => 100, 'type' => 'serial', 'original_index' => 1],
+];
+$quantityRevision['proposal']['total'] = 22000;
+$quantityRevision['proposal']['settlement']['cash_amount'] = 22000;
+$quantityProposal = $workflow->proposeAmendment($quantityOrder, $quantityRevision, $now, []);
+$assert(!GpOrderAmendments::applyAcceptedQuantities($quantityOrder, []), 'Pending quantities cannot change fulfillment.');
+$review->decide($quantityOrder, $quantityProposal['id'], 'accepted', $now);
+$legacy = $quantityOrder;
+$inventory = [];
+for ($i = 0; $i < 20; $i++) $inventory[] = ['order_id' => 355, 'product' => 'Z990', 'serial' => 'FIXTURE-'.$i];
+$assert(!GpOrderAmendments::applyAcceptedQuantities($quantityOrder, $inventory) && $quantityOrder === $legacy,
+    'An older amendment must not reduce the recorded quantity below allocated units.');
+$dispatched = $legacy;
+$dispatched['exit_items'] = [['serial' => 'SHIPPED']];
+$assert(!GpOrderAmendments::applyAcceptedQuantities($dispatched, []), 'Dispatched stock cannot be replayed.');
+$quantityState = ['orders' => [$quantityOrder], 'inventory' => array_slice($inventory, 1)];
+$readQuantities = GpOrderAmendments::quantityCallback(static function (array $state): array {
+    return array_column($state['orders'][0]['items'], 'qty');
+});
+$assert($readQuantities($quantityState) === [200, 20], 'Every native consumer receives the accepted quantities.');
+$applied = $quantityState['orders'][0];
+$assert($applied['items'][1]['purchase_lines'][0]['qty'] === 20 && $applied['purchase_items'][1]['qty'] === 20
+    && $applied['items'][1]['serials'] === ['ALLOCATED'] && $applied['estimated_total'] === 22800
+    && $review->summary($applied)['amendment_current']['invoice_adjustment'] === 0,
+    'Operational and purchase quantities agree without releasing serials or changing the payable amount.');
+$assert(!GpOrderAmendments::applyAcceptedQuantities($applied, []) && $applied === $quantityState['orders'][0],
+    'An applied amendment is idempotent.');
 require_once dirname(__DIR__).'/lib/order-display.php';
 $view = GpOrderDisplay::decorate($shipped);
 $assert($view['invoice_amendment']['items'][0]['product'] === 'Replacement'

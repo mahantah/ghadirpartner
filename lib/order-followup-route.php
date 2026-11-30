@@ -115,7 +115,10 @@ $result = db(true, static function (array &$state) use ($followup, $request, $ac
             $entry = $amendmentPart !== null
                 ? $amendments->check($order, $id, $amendmentPart, now())
                 : $amendments->decide($order, $id, $action === 'accept_amendment' ? 'accepted' : 'rejected', now());
-            unset($entry['order_hash'], $entry['request_hash']);
+            if ($action === 'accept_amendment') {
+                GpOrderAmendments::applyAcceptedQuantities($order, $state['inventory'] ?? []);
+            }
+            unset($entry['order_hash'], $entry['request_hash'], $entry['quantities_applied']);
             return ['order_id' => $orderId, 'amendment' => $entry];
         }
         if ($editReviewPart !== null) {
