@@ -23,18 +23,17 @@ jobs:
       - uses: actions/checkout@v5
       - name: Run the temporary aggregate probe
         env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           PROBE_TTL_SECONDS: '180'
         shell: bash
         run: |
           set -euo pipefail
-          command -v lftp >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq lftp; }
           token="$(openssl rand -hex 32)"
           echo "::add-mask::$token"
           file="__gp_quantity_audit_${GITHUB_RUN_ID}_$(openssl rand -hex 12).php"
           stage="$(mktemp)"
+          trap 'rm -f "$stage"' EXIT
           expiry="$(($(date +%s) + PROBE_TTL_SECONDS))"
           {
             cat lib/order-amendments.php
@@ -42,23 +41,32 @@ jobs:
               sed -e "s/__PROBE_TOKEN__/$token/" -e "s/__PROBE_EXPIRES__/$expiry/"
           } > "$stage"
           php -l "$stage"
-          transfer() {
-            lftp <<EOF
-          set cmd:fail-exit yes
-          set ftp:ssl-force true
-          set ftp:ssl-protect-data true
-          set ssl:verify-certificate yes
-          open -p 21 "$FTP_SERVER"
-          user "$FTP_USERNAME" "$FTP_PASSWORD"
-          $1
-          bye
-          EOF
-          }
-          cleanup() {
-            rm -f "$stage"
-            transfer "rm /$file"
-          }
-          trap cleanup EXIT
-          transfer "put $stage -o /$file"
-          curl -fsS --max-time 55 -X POST -H "X-GP-Audit-Token: $token" "https://ghadirpartner.ir/$file" |
-            python3 -c 'import json,sys; report=json.load(sys.stdin); assert report["ok"] and report["read_only"]; print("AMENDMENT_QUANTITY_AUDIT",json.dumps(report))'
+          PROBE_TOKEN="$token" python3 - "$stage" "$file" <<'PY'
+          import json
+          import os
+          import ssl
+          import sys
+          from ftplib import FTP_TLS
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          stage, file = sys.argv[1:]
+          config = json.loads(Path("config/portal-privacy-release.yaml").read_text())
+          site = config["portal_url"].rsplit("/partners/", 1)[0]
+          with FTP_TLS(context=ssl.create_default_context(), timeout=config["ftp_timeout"]) as ftp:
+              ftp.connect(config["ftp_host"], config["ftp_port"])
+              ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
+              ftp.prot_p()
+              with open(stage, "rb") as source:
+                  ftp.storbinary("STOR /" + file, source)
+              try:
+                  req = Request(site + "/" + file, data=b"", headers={"X-GP-Audit-Token": os.environ["PROBE_TOKEN"]})
+                  with urlopen(req, timeout=55) as response:
+                      report = json.load(response)
+                  if report.get("ok") is not True or report.get("read_only") is not True:
+                      raise RuntimeError("The quantity audit could not produce a read-only result.")
+                  print("AMENDMENT_QUANTITY_AUDIT", json.dumps(report))
+              finally:
+                  ftp.delete("/" + file)
+              print("Temporary audit endpoint removed.")
+          PY
