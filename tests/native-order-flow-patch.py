@@ -69,6 +69,10 @@ class NativeOrderPatchTest:
         assert "gpOdList(o.invoice_amendment?.items??o.items)" in projected
         assert "invoiceItemsHtml?.(o,registered)" in projected
         assert stage.stage_order_details_invoice(projected) == projected
+        legacy_app = (self.root / "app.html").read_text()
+        status_app = stage.stage_status_invoice(legacy_app)
+        assert status_app.count("statusItemsHtml?.(o,prepItems(o))") == 1
+        assert stage.stage_status_invoice(status_app) == status_app
         approval = (
             "if($p==='/api/customer-order/approve')"
             "{(new GpCreditCheckout())->assertApproval($o,$total);}\n"

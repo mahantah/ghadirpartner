@@ -241,6 +241,13 @@ try{
   closeOrderDetails();ORD[0].settlement_details=saved;
   check(JSON.stringify(ORD)===before,'read only order data');
   ORD[0].invoice_amendment={status:'accepted',label:'اصلاحیه پذیرفته‌شده',total:1200,items:[{product:'Replacement',qty:2,unit_price:600}]};
+  const registeredStatus='<div class="card">تعداد ۲۰ <button id="test-serial-control">مدیریت سریال‌ها</button></div>';
+  const status= document.createElement('div');
+  status.innerHTML=window.gpOrderFollowup.statusItemsHtml(ORD[0],registeredStatus);
+  check(status.querySelector('section').textContent.includes('تعداد کل ۲')&&status.querySelector('li').textContent==='Replacement · ۲ عدد','status shows the revised total and per-device quantity');
+  const registered=status.querySelector('details');
+  check(!registered.open&&registered.querySelector('#test-serial-control')&&registered.innerHTML.includes(registeredStatus),'registered quantity and native serial controls remain under a separate heading');
+  check(window.gpOrderFollowup.statusItemsHtml({items:ORD[0].items},registeredStatus)===registeredStatus,'status stays unchanged for orders without an amendment');
   ORD[0].online_payment_label='پرداخت آنلاین';
   ORD[0].online_payment_receipt={status:'پرداخت موفق',reference:'FIXTURE-123',amount:600};
   check(window.gpOrderFollowup.settlementHtml(ORD[0],'تسویه کامل').includes('FIXTURE-123'),'gateway reference is visible in the settlement column');
