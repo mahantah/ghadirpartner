@@ -34,7 +34,7 @@ class NativeOrderPatchTest:
         )
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css?v=1">\n'
         styles = stage.stage_followup_styles(stylesheet + shipping + stylesheet + dock)
-        assert styles == stylesheet.replace("?v=3", "?v=12") + shipping + dock
+        assert styles == stylesheet.replace("?v=3", "?v=13") + shipping + dock
         assert stage.stage_followup_styles(styles) == styles
         customer = (
             "if($p==='/api/orders'&&$m==='GET'){$u=auth();out($orders);}\n"
@@ -60,6 +60,15 @@ class NativeOrderPatchTest:
         assert staged_drawer.count("sections.splice(-1,0,requests);") == 1
         assert staged_drawer.count("تاریخ پیشنهادی ارسال مشتری") == 1
         assert stage.stage_order_details_requests(staged_drawer) == staged_drawer
+        invoice_drawer = (
+            "function gpOdAmount(o){\n}\n"
+            "items=gpOdList(o.items),total=1;\n"
+            "items:()=>gpOdItemHtml(o)"
+        )
+        projected = stage.stage_order_details_invoice(invoice_drawer)
+        assert "gpOdList(o.invoice_amendment?.items??o.items)" in projected
+        assert "invoiceItemsHtml?.(o,registered)" in projected
+        assert stage.stage_order_details_invoice(projected) == projected
         approval = (
             "if($p==='/api/customer-order/approve')"
             "{(new GpCreditCheckout())->assertApproval($o,$total);}\n"

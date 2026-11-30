@@ -454,6 +454,7 @@ class CustomerPurchaseReportStage:
             data, hook, hook + "\n  window.gpOrderFollowup?.mount(root,o.id);"
         )
         data = self.stage_order_details_requests(data)
+        data = self.stage_order_details_invoice(data)
         payment = "gpOdEsc(o.payment_status||'پرداخت نشده')"
         data = self._insert(
             data,
@@ -470,14 +471,33 @@ class CustomerPurchaseReportStage:
         query, end, _ = tail.partition('"')
         if not found or not end:
             raise ValueError(f"Expected a versioned loader for {asset}")
-        if not query.endswith("&proofs=5"):
-            prior = re.sub(r"&(?:proofs=[2-4]|suggested-shipping-date=1)(?=&|$)", "", query)
+        if not query.endswith("&proofs=6"):
+            prior = re.sub(r"&(?:proofs=[2-5]|suggested-shipping-date=1)(?=&|$)", "", query)
             app = self._insert(
                 app,
                 start + query + end,
-                start + prior + "&proofs=5" + end,
+                start + prior + "&proofs=6" + end,
             )
         return app
+
+    def stage_order_details_invoice(self, data: str) -> str:
+        """Use the same invoice revision in the drawer header and items panel."""
+        anchor = "function gpOdAmount(o){\n"
+        data = self._insert(
+            data,
+            anchor,
+            anchor + "  const revision=o.invoice_amendment;\n"
+            "  if(Number.isSafeInteger(revision?.total)&&revision.total>=0)\n"
+            "    return {value:revision.total,label:revision.status==='accepted'?'مبلغ اصلاحیه پذیرفته‌شده':'مبلغ پیشنهادی اصلاحیه'};\n",
+        )
+        data = self._insert(
+            data, "items=gpOdList(o.items),total=",
+            "items=gpOdList(o.invoice_amendment?.items??o.items),total=",
+        )
+        return self._insert(
+            data, "items:()=>gpOdItemHtml(o)",
+            "items:()=>{const registered=gpOdItemHtml(o);return window.gpOrderFollowup?.invoiceItemsHtml?.(o,registered)??registered;}",
+        )
 
     def stage_order_details_requests(self, data: str) -> str:
         """Attach order follow-up and the checkout date to the reviewed live drawer."""
@@ -1023,8 +1043,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=21"></script>'
-        for previous_version in range(1, 21):
+        script = '<script defer src="/assets/order-followup.js?v=22"></script>'
+        for previous_version in range(1, 22):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -1072,10 +1092,10 @@ class CustomerPurchaseReportStage:
     def stage_followup_styles(self, app: str) -> str:
         """Replace the known legacy links and load each stylesheet exactly once."""
         shipping = '<link rel="stylesheet" href="/assets/order-shipping-receipts.css?v=1">'
-        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=12">'
+        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=13">'
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css'
         app = re.sub(
-            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|1[0-2])">\r?\n?',
+            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|1[0-3])">\r?\n?',
             "",
             app,
         )

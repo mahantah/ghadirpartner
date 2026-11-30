@@ -21,6 +21,9 @@ function gpOdImage(raw){
   return {src:'data:image/'+mime+';base64,'+base64,extension:mime==='jpeg'?'jpg':mime};
 }
 function gpOdAmount(o){
+  const revision=o.invoice_amendment;
+  if(Number.isSafeInteger(revision?.total)&&revision.total>=0)
+    return {value:revision.total,label:revision.status==='accepted'?'مبلغ اصلاحیه پذیرفته‌شده':'مبلغ پیشنهادی اصلاحیه'};
   const approved=Number(o.approved_total),estimated=Number(o.estimated_total);
   if(Number.isFinite(approved)&&approved>0)return {value:approved,label:'مبلغ تأییدشده'};
   if(Number.isFinite(estimated)&&estimated>0)return {value:estimated,label:'مبلغ برآوردی'};
@@ -136,7 +139,7 @@ function gpOdOpenImage(o,trigger){
 }
 function openOrderDetails(id,section='overview'){
   closeOrderMenus();const o=ORD.find(x=>Number(x.id)===Number(id));if(!o)return;
-  const root=$('orderDetailBody'),overlay=$('orderDetailOverlay'),c=orderCustomer(o),a=gpOdAmount(o),items=gpOdList(o.items),total=items.reduce((n,it)=>n+(Number(it.qty)||0),0);
+  const root=$('orderDetailBody'),overlay=$('orderDetailOverlay'),c=orderCustomer(o),a=gpOdAmount(o),items=gpOdList(o.invoice_amendment?.items??o.items),total=items.reduce((n,it)=>n+(Number(it.qty)||0),0);
   if(overlay.classList.contains('hidden')){gpOdReturnFocus=document.activeElement;gpOdScroll=document.body.style.overflow;}
   document.body.style.overflow='hidden';
   overlay.classList.add('od2-overlay');
@@ -148,7 +151,7 @@ function openOrderDetails(id,section='overview'){
     '<div class="od2-summary"><div><span>وضعیت سفارش</span><strong>'+gpOdEsc(o.status)+'</strong></div><div><span>تسویه</span><strong>'+gpOdEsc(o.payment_status||'پرداخت نشده')+'</strong></div><div><span>تعداد دستگاه / کالا</span><strong>'+total.toLocaleString('fa-IR')+'</strong></div><div><span>'+a.label+'</span><strong>'+(a.value===null?'ثبت نشده':gpOdMoney(a.value))+'</strong></div></div>'+
     '<div class="od2-tabs" role="tablist" aria-label="بخش‌های جزئیات سفارش">'+sections.map(([key,label])=>'<button type="button" role="tab" id="od2-tab-'+key+'" aria-controls="od2-panel-'+key+'" aria-selected="false" data-od2-tab="'+key+'">'+label+'</button>').join('')+'</div>'+
     sections.map(([key,label])=>'<section role="tabpanel" id="od2-panel-'+key+'" aria-labelledby="od2-tab-'+key+'" data-od2-panel="'+key+'" tabindex="0" hidden>'+
-      ({overview:()=>gpOdOverviewHtml(o,c),items:()=>gpOdItemHtml(o),payment:()=>gpOdPaymentHtml(o),shipping:()=>gpOdShippingHtml(o,c),requests:()=>'',history:()=>gpOdHistoryHtml(o)})[key]()+'</section>').join('');
+      ({overview:()=>gpOdOverviewHtml(o,c),items:()=>{const registered=gpOdItemHtml(o);return window.gpOrderFollowup?.invoiceItemsHtml?.(o,registered)??registered;},payment:()=>gpOdPaymentHtml(o),shipping:()=>gpOdShippingHtml(o,c),requests:()=>'',history:()=>gpOdHistoryHtml(o)})[key]()+'</section>').join('');
   root.onclick=e=>{
     const tab=e.target.closest('[data-od2-tab]');if(tab){gpOdActivate(tab.dataset.od2Tab);return;}
     const jump=e.target.closest('[data-od2-jump]');if(jump){
