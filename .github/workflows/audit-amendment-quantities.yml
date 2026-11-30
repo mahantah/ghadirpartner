@@ -48,6 +48,7 @@ jobs:
           import sys
           from ftplib import FTP_TLS
           from pathlib import Path
+          from urllib.error import HTTPError
           from urllib.request import Request, urlopen
 
           stage, file = sys.argv[1:]
@@ -66,7 +67,16 @@ jobs:
                   if report.get("ok") is not True or report.get("read_only") is not True:
                       raise RuntimeError("The quantity audit could not produce a read-only result.")
                   print("AMENDMENT_QUANTITY_AUDIT", json.dumps(report))
+              except HTTPError as error:
+                  try:
+                      failure = json.load(error)
+                  except ValueError:
+                      failure = {}
+                  phase = failure.get("phase")
+                  if phase in {"connect", "read_only_transaction", "read_quantities", "decode_quantities", "compare_quantities"}:
+                      print("Audit stopped during", phase, "SQLSTATE", failure.get("sql_state"))
+                  raise
               finally:
                   ftp.delete("/" + file)
-              print("Temporary audit endpoint removed.")
+                  print("Temporary audit endpoint removed.")
           PY

@@ -85,21 +85,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || time() > (int) '__PROBE_EXP
     exit('{"ok":false}');
 }
 
+$phase = 'connect';
 try {
     $settings = require __DIR__.'/config.php';
     $mysql = $settings['mysql'];
     $dsn = 'mysql:host='.($mysql['host'] ?? 'localhost').';port='.($mysql['port'] ?? 3306)
         .';dbname='.$mysql['database'].';charset=utf8mb4';
     $pdo = new PDO($dsn, $mysql['username'], $mysql['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-    $pdo->exec('START TRANSACTION READ ONLY');
+    $phase = 'read_only_transaction';
+    $pdo->exec('SET TRANSACTION READ ONLY');
+    $pdo->beginTransaction();
+    $phase = 'read_quantities';
     $snapshot = $pdo->query("SELECT JSON_EXTRACT(state_json, '$.orders') AS orders,
         JSON_EXTRACT(state_json, '$.inventory') AS inventory FROM ghadir_state WHERE id=1")->fetch(PDO::FETCH_ASSOC);
-    $pdo->exec('ROLLBACK');
+    $pdo->rollBack();
+    $phase = 'decode_quantities';
     if (!is_array($snapshot)) throw new RuntimeException('Order snapshot unavailable');
     $orders = json_decode($snapshot['orders'], true, 512, JSON_THROW_ON_ERROR);
     $inventory = json_decode($snapshot['inventory'], true, 512, JSON_THROW_ON_ERROR);
+    $phase = 'compare_quantities';
     echo json_encode(['ok' => true, 'read_only' => true] + GpAmendmentQuantityAudit::report($orders, $inventory), JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
     http_response_code(500);
-    echo '{"ok":false,"error":"audit_failed"}';
+    echo json_encode(['ok' => false, 'phase' => $phase, 'sql_state' => $error instanceof PDOException ? (string) $error->getCode() : null]);
 }
