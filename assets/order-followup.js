@@ -64,6 +64,36 @@
     return summary.outerHTML;
   }
 
+  /** Render the revised invoice before the operational rows and serial allocations. */
+  function invoiceItemsHtml(order, registeredItems) {
+    const revision = order.invoice_amendment;
+    if (!revision?.items?.length) return registeredItems;
+    const card = element("section");
+    card.className = "od2-card gp-drawer-revision";
+    card.append(element("h4", revision.label));
+    const table = element("table");
+    const head = table.createTHead().insertRow();
+    for (const label of ["مدل دستگاه", "تعداد", "قیمت واحد", "مبلغ ردیف"]) {
+      const cell = element("th", label);
+      cell.scope = "col";
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const item of revision.items) {
+      const row = body.insertRow();
+      for (const value of [item.product, Number(item.qty).toLocaleString("fa-IR"),
+        money(item.unit_price), money(item.line_total ?? item.qty * item.unit_price)]) {
+        row.insertCell().textContent = value;
+      }
+    }
+    const host = group(card, "od2-table-wrap");
+    host.append(table);
+    card.append(element("p", "جمع اصلاحیه " + money(revision.total)));
+    const original = element("details");
+    original.append(element("summary", "اقلام اولیه و سریال‌های ثبت‌شده"));
+    return card.outerHTML + original.outerHTML.replace("</details>", registeredItems + "</details>");
+  }
+
   function updateSettlement(summary) {
     const id = Number(summary.order_id);
     if (!Number.isSafeInteger(id) || id < 1 || !Object.hasOwn(summary, "settlement_progress")) return;
@@ -1019,7 +1049,7 @@
       return;
     }
     if (!control) {
-      control = button(approvalQueueLabel, async () => {
+      control = button("", async () => {
         if (!allowed()) return;
         show(queueId);
         renderPreorders();
@@ -1038,7 +1068,9 @@
       control.append(icon, label);
     }
     if (orderGroup && orderNav.parentElement === orderGroup) {
-      if (control.parentElement !== orderNav) orderNav.append(control);
+      const preceding = orderNav.querySelector('[data-tab="neworder"]') ?? orderNav.querySelector('[data-tab="orders"]');
+      if (preceding && preceding.nextElementSibling !== control) preceding.after(control);
+      else if (control.parentElement !== orderNav) orderNav.append(control);
     } else if (control.previousElementSibling !== orderNav) orderNav.after(control);
     if (!panel) {
       panel = element("section");
@@ -1061,7 +1093,7 @@
       ordersPage.after(panel);
     }
     const orders = typeof ORD === "undefined" ? [] : ORD.filter(isPreorder).reverse();
-    control.lastElementChild.textContent = "در انتظار تأیید (" + orders.length.toLocaleString("fa-IR") + ")";
+    control.querySelector(".gp-menu-text").textContent = "در انتظار تأیید (" + orders.length.toLocaleString("fa-IR") + ")";
     if (panel.classList.contains("hidden")) return;
     const query = ascii(panel.querySelector("input").value.trim()).toLowerCase();
     const visible = orders.filter(order => ascii([order.number, order.customer_name].join(" ")).toLowerCase().includes(query));
@@ -1122,6 +1154,6 @@
       }
     };
   }
-  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, orderItemsHtml, renderPreorders,
+  window.gpOrderFollowup = {mount, requestsTab, updateAlerts, settlementHtml, orderItemsHtml, invoiceItemsHtml, renderPreorders,
     showInOrderList: order => !isPreorder(order)};
 })();

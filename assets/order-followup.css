@@ -60,6 +60,8 @@
 .gp-preorder-totals, .gp-compact-models { display: flex; flex-wrap: wrap; gap: .55rem 1rem; }
 .gp-preorder-totals { border-block-start: 1px solid #e1e9f1; padding-top: .75rem; }
 .gp-compact-models span { display: inline-block; }
+#gpPreordersButton .gp-menu-text { white-space: nowrap; }
+.gp-drawer-revision { margin-bottom: .75rem; }
 .gp-preorder-row {
   display: grid;
   gap: .35rem;

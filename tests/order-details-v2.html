@@ -127,6 +127,9 @@ try{
   $('gpOrderAlertsDialog').close();
   window.gpOrderFollowup.renderPreorders();
   check($('gpPreordersButton').textContent.includes('⌛')&&$('gpPreordersButton').textContent.includes('در انتظار تأیید'),'approval queue label and hourglass');
+  const queueButton=$('gpPreordersButton');
+  window.gpOrderFollowup.renderPreorders();
+  check($('gpPreordersButton')===queueButton&&queueButton.textContent.match(/در انتظار تأیید/g).length===1,'single stable queue button on repeated renders');
   check($('gpPreordersButton').parentElement===$('gpOrders').querySelector('.nav-submenu'),'queue is nested under orders');
   check(!window.gpOrderFollowup.showInOrderList(ORD[0]),'pending customer order omitted from ordinary orders');
   $('gpPreordersButton').click();
@@ -226,7 +229,7 @@ try{
   check($('orderDetailBody').querySelector('[data-od2-panel="payment"]').textContent.includes('تصویری در اطلاعات پرداخت'),'empty evidence state');
   closeOrderDetails();ORD[0].settlement_details=saved;
   check(JSON.stringify(ORD)===before,'read only order data');
-  ORD[0].invoice_amendment={label:'فاکتور پیشنهادی',total:600,items:[{product:'Replacement',qty:1,unit_price:600}]};
+  ORD[0].invoice_amendment={status:'accepted',label:'اصلاحیه پذیرفته‌شده',total:1200,items:[{product:'Replacement',qty:2,unit_price:600}]};
   ORD[0].online_payment_label='پرداخت آنلاین';
   ORD[0].online_payment_receipt={status:'پرداخت موفق',reference:'FIXTURE-123',amount:600};
   check(window.gpOrderFollowup.settlementHtml(ORD[0],'تسویه کامل').includes('FIXTURE-123'),'gateway reference is visible in the settlement column');
@@ -234,6 +237,11 @@ try{
   check(shortModels.includes('Replacement')&&!shortModels.includes('فاکتور پیشنهادی'),'models stay compact');
   openOrderDetails(1,'overview');
   check(document.querySelector('.gp-order-amendment-summary').textContent.includes('Replacement'),'proposal displayed in order overview');
+  const revisedHeader=$('orderDetailBody').querySelector('.od2-summary');
+  check(revisedHeader.textContent.includes('مبلغ اصلاحیه پذیرفته‌شده')&&revisedHeader.textContent.includes('۱٬۲۰۰')&&revisedHeader.querySelectorAll('strong')[2].textContent==='۲','revised total and quantity are shown in the header');
+  $('orderDetailBody').querySelector('[data-od2-tab="items"]').click();
+  const revisedItems=$('orderDetailBody').querySelector('[data-od2-panel="items"]');
+  check(revisedItems.querySelector('.gp-drawer-revision').textContent.includes('Replacement')&&!revisedItems.querySelector('details').open,'revised lines shown before original serial rows');
   closeOrderDetails();
   delete ORD[0].invoice_amendment;delete ORD[0].online_payment_label;delete ORD[0].online_payment_receipt;
   openOrderDetails(1,'payment');
