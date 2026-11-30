@@ -96,16 +96,20 @@ try {
     $pdo->exec('SET TRANSACTION READ ONLY');
     $pdo->beginTransaction();
     $phase = 'read_quantities';
-    $snapshot = $pdo->query("SELECT JSON_EXTRACT(state_json, '$.orders') AS orders,
-        JSON_EXTRACT(state_json, '$.inventory') AS inventory FROM ghadir_state WHERE id=1")->fetch(PDO::FETCH_ASSOC);
+    $snapshot = $pdo->query('SELECT state_json FROM ghadir_state WHERE id=1')->fetchColumn();
     $pdo->rollBack();
     $phase = 'decode_quantities';
-    if (!is_array($snapshot)) throw new RuntimeException('Order snapshot unavailable');
-    $orders = json_decode($snapshot['orders'], true, 512, JSON_THROW_ON_ERROR);
-    $inventory = json_decode($snapshot['inventory'], true, 512, JSON_THROW_ON_ERROR);
+    if (!is_string($snapshot)) throw new RuntimeException('Order snapshot unavailable', 1);
+    $decoded = json_decode($snapshot, true, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($decoded['orders'] ?? null) || !is_array($decoded['inventory'] ?? null)) {
+        throw new RuntimeException('Order collections unavailable', 2);
+    }
+    $orders = $decoded['orders'];
+    $inventory = $decoded['inventory'];
+    unset($decoded, $snapshot);
     $phase = 'compare_quantities';
     echo json_encode(['ok' => true, 'read_only' => true] + GpAmendmentQuantityAudit::report($orders, $inventory), JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
     http_response_code(500);
-    echo json_encode(['ok' => false, 'phase' => $phase, 'sql_state' => $error instanceof PDOException ? (string) $error->getCode() : null]);
+    echo json_encode(['ok' => false, 'phase' => $phase, 'sql_state' => (string) $error->getCode()]);
 }
