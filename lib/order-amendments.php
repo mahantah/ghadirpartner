@@ -104,7 +104,8 @@ final class GpOrderAmendments
     public function propose(array &$order, array $request, string $key, string $reason, string $now, ?array $availableModels = null): array
     {
         if (!$this->eligible($order)) throw new DomainException('این سفارش برای اصلاحیهٔ مشتری قابل انتخاب نیست.', 409);
-        $proposal = $this->validate($request['proposal'] ?? null, $this->shipping($order) !== '');
+        $input = $request['proposal'] ?? null;
+        [$proposal, $subtotal] = $this->validate($input, $this->shipping($order) !== '');
         $basis = $request['basis'] ?? '';
         $fingerprint = hash('sha256', serialize([$proposal, $reason, $basis]));
         $history = $order['amendments'] ?? [];
@@ -113,6 +114,10 @@ final class GpOrderAmendments
                 throw new DomainException('این درخواست قبلاً با اطلاعات دیگری ثبت شده است.', 409);
             }
             return $history[$key];
+        }
+        // Historical retries retain their original fingerprint. New proposals must explain any difference from the lines.
+        if ($proposal['total'] !== $subtotal + ($proposal['adjustment'] ?? 0)) {
+            throw new DomainException('مبلغ فاکتور باید برابر جمع اقلام و تعدیل ثبت‌شده باشد.', 422);
         }
         if ($basis !== $this->basis($order)) {
             throw new DomainException('سفارش یا اصلاحیه تغییر کرده است. جزئیات را دوباره باز کنید.', 409);
@@ -244,6 +249,7 @@ final class GpOrderAmendments
         return hash('sha256', serialize([$this->orderHash($order), $last, $order['amendments'][$last] ?? null, $order['amendment_mixed_approval'] ?? null]));
     }
 
+    /** @param mixed $input Untrusted proposal from the staff form. */
     private function validate($input, bool $shippingRequired): array
     {
         if (!is_array($input) || !is_array($input['items'] ?? null)
@@ -288,11 +294,15 @@ final class GpOrderAmendments
         if ($settlement['check_amount'] > 0 && $settlement['wallet_amount'] > 0) {
             throw new DomainException('چک با کیف پول ترکیب نمی‌شود.', 422);
         }
-        return [
+        $proposal = [
             'items' => $items, 'total' => $total, 'settlement' => $settlement, 'invoice' => $input['invoice'],
             'shipping' => $this->text($input['shipping'] ?? null, $shippingRequired),
             'address' => $this->text($input['address'] ?? '', false),
         ];
+        if (array_key_exists('adjustment', $input)) {
+            $proposal['adjustment'] = $this->amount($input['adjustment'], -$subtotal, $this->policy['max_amount'] - $subtotal);
+        }
+        return [$proposal, $subtotal];
     }
 
     private function text($value, bool $required): string
