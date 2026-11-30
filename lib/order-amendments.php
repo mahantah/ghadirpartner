@@ -6,6 +6,7 @@ final class GpOrderAmendments
 {
     private const PARTS = ['cash_amount', 'check_amount', 'credit_amount', 'wallet_amount'];
     private const PURCHASE_TYPES = ['serial', 'panel', 'agent'];
+    private const UNDISPATCHED = ['در انتظار تأیید سفارش', 'ثبت شده', 'در حال آماده سازی', 'آماده ارسال'];
     private array $policy;
 
     /** Reuse the configured follow-up limits for amounts and text. */
@@ -55,13 +56,17 @@ final class GpOrderAmendments
     {
         $history = $order['amendments'] ?? [];
         $latest = $history ? end($history) : null;
-        if ($latest !== null) unset($latest['order_hash'], $latest['request_hash']);
+        if ($latest !== null) unset($latest['order_hash'], $latest['request_hash'], $latest['quantities_applied']);
+        $current = $this->eligible($order) ? self::current($order) : null;
+        if ($current !== null && isset($order['amendment_invoice_adjustment'])) {
+            $current['invoice_adjustment'] = $order['amendment_invoice_adjustment'];
+        }
         return [
             'can_propose_amendment' => $this->eligible($order),
             'amendment' => $latest,
             'amendment_basis' => $this->basis($order),
             'amendment_mixed_terms' => $this->mixedTerms($order),
-            'amendment_current' => $this->eligible($order) ? $this->current($order) : null,
+            'amendment_current' => $current,
         ];
     }
 
@@ -89,7 +94,7 @@ final class GpOrderAmendments
             throw new DomainException('سفارش تغییر کرده است. جزئیات را دوباره باز کنید.', 409);
         }
         $order['amendment_mixed_approval'] = [
-            'terms' => $terms, 'order_hash' => $this->orderHash($order), 'actor' => $actor, 'at' => $now,
+            'terms' => $terms, 'order_hash' => self::orderHash($order), 'actor' => $actor, 'at' => $now,
         ];
     }
 
@@ -97,7 +102,7 @@ final class GpOrderAmendments
     public function mixedTerms(array $order): ?array
     {
         $approval = $order['amendment_mixed_approval'] ?? [];
-        return ($approval['order_hash'] ?? null) === $this->orderHash($order) ? $approval['terms'] : null;
+        return ($approval['order_hash'] ?? null) === self::orderHash($order) ? $approval['terms'] : null;
     }
 
     /** Record or resend a proposal without touching operational totals, payments or shipping. */
@@ -105,7 +110,7 @@ final class GpOrderAmendments
     {
         if (!$this->eligible($order)) throw new DomainException('این سفارش برای اصلاحیهٔ مشتری قابل انتخاب نیست.', 409);
         $input = $request['proposal'] ?? null;
-        [$proposal, $subtotal] = $this->validate($input, $this->shipping($order) !== '');
+        [$proposal, $subtotal] = $this->validate($input, self::shipping($order) !== '');
         $basis = $request['basis'] ?? '';
         $fingerprint = hash('sha256', serialize([$proposal, $reason, $basis]));
         $history = $order['amendments'] ?? [];
@@ -123,7 +128,7 @@ final class GpOrderAmendments
             throw new DomainException('سفارش یا اصلاحیه تغییر کرده است. جزئیات را دوباره باز کنید.', 409);
         }
         if ($availableModels !== null) {
-            $currentModels = array_column($this->current($order)['items'], 'product');
+            $currentModels = array_column(self::current($order)['items'], 'product');
             $used = [];
             foreach ($proposal['items'] as $position => $item) {
                 $index = array_key_exists('original_index', $item) ? $item['original_index'] : $position;
@@ -150,12 +155,12 @@ final class GpOrderAmendments
             && (empty($history[$previousKey]['checked']['finance']) || empty($history[$previousKey]['checked']['shipping']))) {
             throw new DomainException('قبل از ارسال اصلاحیهٔ تازه، پیگیری نسخهٔ تأییدشده را تکمیل کنید.', 409);
         }
-        $current = $this->current($order);
+        $current = self::current($order);
         $proposal += [
             'id' => $key, 'version' => count($history) + 1, 'status' => 'pending',
             'reason' => $reason, 'sent_at' => $now, 'previous_total' => $current['total'],
             'difference' => $proposal['total'] - $current['total'], 'checked' => [],
-            'order_hash' => $this->orderHash($order), 'request_hash' => $fingerprint,
+            'order_hash' => self::orderHash($order), 'request_hash' => $fingerprint,
         ];
         $history[$key] = $proposal;
         $order['amendments'] = $history;
@@ -167,12 +172,117 @@ final class GpOrderAmendments
     {
         $entry = &$this->latest($order, $id);
         if ($entry['status'] === $decision) return $entry;
-        if ($entry['status'] !== 'pending' || $entry['order_hash'] !== $this->orderHash($order)) {
+        if ($entry['status'] !== 'pending' || $entry['order_hash'] !== self::orderHash($order)) {
             throw new DomainException('سفارش یا اصلاحیه تغییر کرده است. جزئیات جدید را بررسی کنید.', 409);
         }
         $entry['status'] = $decision;
         $entry['decided_at'] = $now;
         return $entry;
+    }
+
+    /** Reconcile accepted quantity-only changes through the existing database transaction. */
+    public static function quantityCallback(callable $callback): Closure
+    {
+        return static function (array &$state) use ($callback) {
+            foreach (array_keys($state['orders'] ?? []) as $index) {
+                self::applyAcceptedQuantities($state['orders'][$index], $state['inventory'] ?? []);
+            }
+            return $callback($state);
+        };
+    }
+
+    /** Apply the accepted quantities when the original purchase rows and allocated serials still allow it. */
+    public static function applyAcceptedQuantities(array &$order, array $inventory): bool
+    {
+        if (empty($order['amendments']) || !empty($order['deleted'])
+            || !empty($order['exit_items']) || !empty($order['exit_device_qty'])
+            || !empty($order['shipment_batches'])
+            || !in_array($order['status'] ?? '', self::UNDISPATCHED, true)) {
+            return false;
+        }
+        $key = self::applicableRevision($order['amendments']);
+        if ($key === null) return false;
+        $revision = $order['amendments'][$key];
+        if (!empty($revision['quantities_applied']) || ($revision['order_hash'] ?? '') !== self::orderHash($order)) {
+            return false;
+        }
+
+        $purchase = $order['purchase_items'] ?? [];
+        $proposed = $revision['items'] ?? [];
+        if ($purchase === [] || count($purchase) !== count($proposed)) return false;
+        $used = [];
+        $changed = [];
+        $before = [];
+        $after = [];
+        foreach ($proposed as $position => $line) {
+            $index = array_key_exists('original_index', $line) ? $line['original_index'] : $position;
+            $product = $line['product'];
+            if ($index === null || isset($used[$index]) || ($purchase[$index]['product'] ?? '') !== $product) {
+                return false;
+            }
+            $used[$index] = true;
+            $before[$product] = ($before[$product] ?? 0) + (int) $purchase[$index]['qty'];
+            if ((int) $purchase[$index]['qty'] !== $line['quantity']) {
+                $changed[$product] = true;
+                $purchase[$index]['qty'] = $line['quantity'];
+                $purchase[$index]['line_total'] = $line['quantity'] * (int) ($purchase[$index]['unit_price'] ?? $purchase[$index]['price'] ?? 0);
+            }
+            $after[$product] = ($after[$product] ?? 0) + $line['quantity'];
+        }
+        if ($changed === []) return false;
+
+        $byProduct = [];
+        foreach ($purchase as $line) $byProduct[$line['product']][] = $line;
+        $items = $order['items'] ?? [];
+        $seen = [];
+        foreach ($items as &$item) {
+            $product = $item['product'];
+            if (isset($seen[$product]) || ($before[$product] ?? null) !== (int) $item['qty']) return false;
+            $seen[$product] = true;
+            if (!isset($changed[$product])) continue;
+            $quantity = $after[$product];
+            if ($quantity < $before[$product] && self::allocatedCount($order, $item, $inventory) > $quantity) return false;
+            if (isset($item['purchase_lines'])) $item['purchase_lines'] = $byProduct[$product];
+            $item['qty'] = $quantity;
+            $item['line_total'] = array_sum(array_map(static function (array $line): int {
+                return (int) ($line['line_total'] ?? ((int) $line['qty'] * (int) ($line['unit_price'] ?? $line['price'] ?? 0)));
+            }, $byProduct[$product]));
+            if (count($byProduct[$product]) > 1) {
+                $item['unit_price'] = $item['line_total'] / $quantity;
+            }
+        }
+        unset($item);
+        if (count($seen) !== count($before)) return false;
+        $current = self::current($order);
+        $order['amendment_invoice_adjustment'] ??= $current['total'] - array_sum(array_map(
+            static fn (array $line): int => $line['quantity'] * $line['unit'], $current['items']
+        ));
+        $order['purchase_items'] = $purchase;
+        $order['items'] = $items;
+        $order['amendments'][$key]['quantities_applied'] = true;
+        return true;
+    }
+
+    private static function applicableRevision(array $history): ?string
+    {
+        // Keep a newer pending proposal's original basis stable until the customer decides.
+        if (($history[array_key_last($history)]['status'] ?? '') === 'pending') return null;
+        foreach (array_reverse($history, true) as $key => $revision) {
+            if (($revision['status'] ?? '') === 'accepted') return (string) $key;
+        }
+        return null;
+    }
+
+    private static function allocatedCount(array $order, array $item, array $inventory): int
+    {
+        $serials = $item['serials'] ?? [];
+        foreach ($inventory as $unit) {
+            if ((int) ($unit['order_id'] ?? 0) === (int) $order['id']
+                && ($unit['product'] ?? '') === $item['product'] && !empty($unit['serial'])) {
+                $serials[] = (string) $unit['serial'];
+            }
+        }
+        return count(array_unique($serials));
     }
 
     /** Track manual accounting and dispatch follow-up independently after customer acceptance. */
@@ -207,12 +317,12 @@ final class GpOrderAmendments
         return $order['amendments'][$id];
     }
 
-    private function current(array $order): array
+    private static function current(array $order): array
     {
         return [
             'total' => (int) (($order['approved_total'] ?? 0) ?: ($order['estimated_total'] ?? 0)),
             'invoice' => (string) ($order['invoice_type'] ?? ''),
-            'shipping' => $this->shipping($order),
+            'shipping' => self::shipping($order),
             'address' => (string) ($order['shipping_address'] ?? $order['address'] ?? ''),
             'items' => array_values(array_map(static function (array $row): array {
                 $type = (string) ($row['price_key'] ?? '');
@@ -232,13 +342,13 @@ final class GpOrderAmendments
         ];
     }
 
-    private function orderHash(array $order): string
+    private static function orderHash(array $order): string
     {
-        return hash('sha256', serialize([$this->current($order), $order['status'] ?? '',
+        return hash('sha256', serialize([self::current($order), $order['status'] ?? '',
             $order['payment_status'] ?? '', $order['customer_id'] ?? 0]));
     }
 
-    private function shipping(array $order): string
+    private static function shipping(array $order): string
     {
         return trim((string) ($order['shipping_type'] ?? ''));
     }
@@ -246,7 +356,7 @@ final class GpOrderAmendments
     private function basis(array $order): string
     {
         $last = array_key_last($order['amendments'] ?? []);
-        return hash('sha256', serialize([$this->orderHash($order), $last, $order['amendments'][$last] ?? null, $order['amendment_mixed_approval'] ?? null]));
+        return hash('sha256', serialize([self::orderHash($order), $last, $order['amendments'][$last] ?? null, $order['amendment_mixed_approval'] ?? null]));
     }
 
     /** @param mixed $input Untrusted proposal from the staff form. */
