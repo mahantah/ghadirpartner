@@ -76,11 +76,16 @@ class NativeOrderPatchTest:
         )
         assert stage.stage_status_invoice(previous_app) == legacy_app
         assert stage.stage_status_invoice(legacy_app) == legacy_app
-        db = "function db($write,$fn){return $write?GpCustomerCredit::create()->transaction(true,$fn):ghadir_db(false,$fn);}"
         for partner in (False, True):
-            router = stage.stage_amendment_quantities(db, partner=partner)
-            assert "quantityCallback($fn);return $write?" in router
-            assert stage.stage_amendment_quantities(router, partner=partner) == router
+            for db in (
+                "function db($write,$fn){return $write?GpCustomerCredit::create()->transaction(true,$fn):ghadir_db(false,$fn);}",
+                "function db(bool $write, callable $fn): mixed { return ghadir_db($write, $fn); }",
+            ):
+                router = stage.stage_amendment_quantities(db, partner=partner)
+                assert router.split("quantityCallback($fn);")[1] == db.split("{")[1]
+                assert (
+                    stage.stage_amendment_quantities(router, partner=partner) == router
+                )
         approval = (
             "if($p==='/api/customer-order/approve')"
             "{(new GpCreditCheckout())->assertApproval($o,$total);}\n"

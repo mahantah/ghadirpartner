@@ -963,13 +963,22 @@ class CustomerPurchaseReportStage:
 
     def stage_amendment_quantities(self, router: str, *, partner: bool) -> str:
         """Reconcile accepted legacy quantities before the existing state callbacks."""
-        db = "function db($write,$fn){return $write?GpCustomerCredit::create()->transaction(true,$fn):ghadir_db(false,$fn);}"
+        matches = list(
+            re.finditer(
+                r"\bfunction\s+db\s*\(\s*(?:bool\s+)?\$write\s*,\s*(?:callable\s+)?\$fn\s*\)"
+                r"\s*(?::\s*\??\w+\s*)?\{",
+                router,
+            )
+        )
+        if len(matches) != 1:
+            raise ValueError("Expected a single database callback definition for amendment quantities.")
+        signature = matches[0].group()
         root = "dirname(__DIR__)" if partner else "__DIR__"
         return self._insert(
             router,
-            db,
-            f"require_once {root}.'/lib/order-amendments.php';\n"
-            + db.replace("{return", "{$fn=GpOrderAmendments::quantityCallback($fn);return", 1),
+            signature,
+            signature + f"require_once {root}.'/lib/order-amendments.php';"
+            "$fn=GpOrderAmendments::quantityCallback($fn);",
         )
 
     def stage_customer_order_display(self, router: str) -> str:
