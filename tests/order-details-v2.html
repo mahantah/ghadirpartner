@@ -216,7 +216,18 @@ try{
     {product:'I80',quantity:2,unit:14000000,type:'agent',original_index:0,switch:''},
     {product:'H9',quantity:5,unit:9000000,type:'serial',original_index:1,switch:''},
   ]),'all edited and untouched lines sent in the amendment');
-  check(amendmentAction.proposal.total===73000000&&amendmentAction.proposal.settlement.cash_amount===73000000,'customer gets the displayed total and matching cash settlement');
+  check(amendmentAction.proposal.total===73000000&&amendmentAction.proposal.adjustment===0&&amendmentAction.proposal.settlement.cash_amount===73000000,'customer gets the displayed total and matching cash settlement');
+  closeOrderDetails();
+  const previous=amendmentFixture.amendment_current;
+  amendmentFixture.amendment={
+    ...previous,status:'accepted',version:1,previous_total:previous.total,difference:0,reason:'اصلاح تعداد',
+    checked:{finance:true,shipping:true},items:[{...previous.items[0],quantity:29},previous.items[1]],
+  };
+  openOrderDetails(1,'requests');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const correctedEditor=$('orderDetailBody').querySelector('[data-order-amendment-editor]');
+  check(correctedEditor.querySelector('.gp-amendment-invoice').textContent.includes('۳۳۵٬۰۰۰٬۰۰۰'),'accepted legacy revision reopens with the recomputed sum of the saved edited lines');
+  check($('orderDetailBody').textContent.includes('اختلاف با مبلغ ثبت‌شده'),'legacy discrepancy is visible beside the recorded amount');
   closeOrderDetails();
   amendmentFixture=null;
   role='prep';openOrderDetails(1,'payment');

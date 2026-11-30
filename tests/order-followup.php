@@ -100,6 +100,24 @@ $revision = [
     ],
 ];
 $proposal = $workflow->proposeAmendment($shipped, $revision, $now);
+$amountFixture = $originalShipped;
+$stale = $revision;
+$stale['proposal']['items'][0]['quantity'] = 2;
+$denied(static function () use ($workflow, &$amountFixture, $stale, $now) {
+    $workflow->proposeAmendment($amountFixture, $stale, $now);
+}, 422);
+$assert($amountFixture === $originalShipped, 'Rejecting a stale total must leave the order untouched.');
+$stale['proposal']['adjustment'] = 0;
+$denied(static function () use ($workflow, &$amountFixture, $stale, $now) {
+    $workflow->proposeAmendment($amountFixture, $stale, $now);
+}, 422);
+$stale['proposal']['adjustment'] = -100;
+$stale['proposal']['total'] = 1100;
+$stale['proposal']['settlement']['cash_amount'] = 1100;
+$corrected = $workflow->proposeAmendment($amountFixture, $stale, $now);
+$assert($corrected['total'] === 1100 && $corrected['adjustment'] === -100, 'The line total and explicit discount determine the proposed amount.');
+$assert($review->decide($amountFixture, $corrected['id'], 'accepted', $now)['total'] === 1100,
+    'Acceptance must preserve the validated proposed amount.');
 require_once dirname(__DIR__).'/lib/order-display.php';
 $view = GpOrderDisplay::decorate($shipped);
 $assert($view['invoice_amendment']['items'][0]['product'] === 'Replacement'
@@ -152,6 +170,7 @@ $mixedProposal = $revision;
 $mixedProposal['basis'] = $review->summary($mixedDraft)['amendment_basis'];
 $mixedProposal['proposal']['settlement'] = $mixedTerms;
 $mixedProposal['proposal']['total'] = 800;
+$mixedProposal['proposal']['adjustment'] = 200;
 $denied(static function () use ($workflow, &$mixedDraft, $mixedProposal, $now) {
     $workflow->proposeAmendment($mixedDraft, $mixedProposal, $now);
 }, 422);

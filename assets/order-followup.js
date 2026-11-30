@@ -235,6 +235,11 @@
   const purchaseTypes = {serial: "سریال آزاد", panel: "ثبت در پنل", agent: "عامل فروش"};
   const settlementParts = {cash_amount: "نقد", check_amount: "چک", credit_amount: "اعتبار", wallet_amount: "کیف پول"};
 
+  /** Calculate the line sum of a saved order snapshot. */
+  function amendmentSubtotal(items) {
+    return items.reduce((sum, item) => sum + item.quantity * item.unit, 0);
+  }
+
   function choice(parent, label, values, selected) {
     const wrapper = element("label");
     wrapper.className = "gp-followup-field";
@@ -255,6 +260,8 @@
     message.dataset.amendmentStatus = "";
     panel.append(message);
     const pending = data.amendment;
+    const current = data.amendment_current;
+    const originalAdjustment = current ? current.total - amendmentSubtotal(current.items) : 0;
     if (pending) {
       const status = {pending: "در انتظار پاسخ مشتری", accepted: "تأیید مشتری ثبت شد", rejected: "مشتری اصلاحیه را رد کرد"}[pending.status];
       panel.append(element("p", "نسخهٔ " + pending.version.toLocaleString("fa-IR") + " · " + status));
@@ -268,6 +275,14 @@
           " عدد × " + money(row.unit)));
       }
       panel.append(lines);
+      const subtotal = amendmentSubtotal(pending.items);
+      if (subtotal !== pending.total) {
+        const adjustment = pending.adjustment ?? originalAdjustment;
+        const mismatch = subtotal + adjustment !== pending.total;
+        panel.append(element("p", "جمع اقلام " + money(subtotal) + (mismatch
+          ? " · اختلاف با مبلغ ثبت‌شده " + money(pending.total - subtotal)
+          : " · تعدیل فاکتور " + money(adjustment))));
+      }
       panel.append(element("p", Object.entries(settlementParts).map(([key, label]) =>
         label + " " + money(pending.settlement[key])).join(" · ")));
       if (pending.status === "accepted") {
@@ -314,9 +329,9 @@
     editor.dataset.orderAmendmentEditor = "";
     editor.open = Boolean(data.can_approve) || requests.classList.contains?.("gp-preorder-edit");
     panel.append(editor);
-    const original = pending?.status === "pending" ? pending : data.amendment_current;
+    const original = ["pending", "accepted"].includes(pending?.status) ? pending : current;
     const terms = data.amendment_mixed_terms;
-    const initial = terms ? {...original, settlement: terms, total: Object.values(terms).reduce((a, b) => a + b, 0)} : original;
+    const settlement = terms ?? original.settlement;
     const inline = requests.classList.contains?.("gp-preorder-edit");
     const rows = inline ? orderComparisonTable(editor) : group(editor, "gp-amendment-items");
     const preview = group(editor, "gp-amendment-invoice");
@@ -368,7 +383,7 @@
       };
       item.addEventListener("input", () => {
         updateSummary();
-        updateInvoice(true);
+        updateInvoice();
       });
       updateSummary();
       const read = () => {
@@ -388,7 +403,7 @@
         const next = item.nextElementSibling ?? item.previousElementSibling;
         items.delete(item);
         item.remove();
-        updateInvoice(true);
+        updateInvoice();
         (next?.querySelector(inline ? "select" : "summary") ?? addItem).focus();
       });
       if (inline) {
@@ -408,33 +423,33 @@
       const item = add({}, null);
       if (!inline) item.open = true;
       item.querySelector("select").focus();
-      updateInvoice(true);
+      updateInvoice();
     });
-    initial.items.forEach((row, index) => add(row, Object.hasOwn(row, "original_index") ? row.original_index : index));
+    original.items.forEach((row, index) => add(row, Object.hasOwn(row, "original_index") ? row.original_index : index));
     preview.before(addItem);
     const termsEditor = element("details");
     termsEditor.className = "gp-amendment-terms";
     termsEditor.append(element("summary", "فاکتور، ارسال و مبالغ تسویه"));
     editor.append(termsEditor);
     const fields = group(termsEditor, "gp-followup-fields");
-    const invoice = choice(fields, "نوع فاکتور", {"رسمی": "رسمی", "غیررسمی": "غیررسمی"}, initial.invoice);
-    const shipping = field(fields, "روش ارسال", initial.shipping);
-    const address = field(fields, "نشانی ارسال", initial.address);
-    const total = field(fields, "مبلغ نهایی فاکتور (تومان)", initial.total, true);
+    const invoice = choice(fields, "نوع فاکتور", {"رسمی": "رسمی", "غیررسمی": "غیررسمی"}, original.invoice);
+    const shipping = field(fields, "روش ارسال", original.shipping);
+    const address = field(fields, "نشانی ارسال", original.address);
+    const adjustment = field(fields, "تخفیف یا تعدیل فاکتور (تومان، منفی برای تخفیف)",
+      original.adjustment ?? originalAdjustment, true);
+    adjustment.inputMode = "text";
     const parts = Object.entries(settlementParts).map(([key, label]) =>
-      [key, field(fields, label + " (تومان)", initial.settlement[key], true)]);
+      [key, field(fields, label + " (تومان)", settlement[key], true)]);
     const cash = parts.find(([key]) => key === "cash_amount")[1];
     const otherParts = parts.filter(([key]) => key !== "cash_amount").map(([, input]) => input);
-    const cashOnly = !terms && initial.settlement.cash_amount === initial.total &&
+    const cashOnly = !terms && settlement.cash_amount === original.total &&
       otherParts.every(input => Number(input.value) === 0);
-    const subtotal = initial.items.reduce((sum, item) => sum + item.quantity * item.unit, 0);
-    let adjustment = initial.total - subtotal;
     const validAmount = (input, minimum) => {
       try { return enteredAmount(input, minimum); }
       catch { return null; }
     };
-    /** Recalculate the proposal from complete lines while retaining existing invoice adjustments. */
-    function updateInvoice(reprice) {
+    /** Calculate the proposal from complete lines and the explicit invoice adjustment. */
+    function updateInvoice() {
       let itemTotal = 0;
       let complete = items.size > 0;
       invoiceItems.replaceChildren();
@@ -453,31 +468,34 @@
           element("span", money(lineTotal)));
         invoiceItems.append(line);
       }
-      const proposed = Math.max(0, itemTotal + adjustment);
-      if (complete && Number.isSafeInteger(proposed)) {
-        if (reprice) {
-          total.value = String(proposed);
-          if (cashOnly && otherParts.every(input => validAmount(input, 0) === 0)) cash.value = total.value;
-        } else {
-          const manual = validAmount(total, 0);
-          if (manual !== null) adjustment = manual - itemTotal;
-        }
+      if (!complete) {
+        invoiceTotal.textContent = "مدل، تعداد و قیمت همه اقلام را تکمیل کنید.";
+        return null;
       }
-      const finalTotal = validAmount(total, 0);
-      invoiceTotal.textContent = complete && finalTotal !== null
-        ? "جمع اقلام " + money(itemTotal) + " · مبلغ نهایی پیشنهادی " + money(finalTotal)
-        : "مدل، تعداد و قیمت همه اقلام را تکمیل کنید.";
+      const entered = ascii(adjustment.value).replace(/[٬,\s]/g, "").replace(/^−/, "-");
+      const difference = Number(entered);
+      const total = itemTotal + difference;
+      if (!/^-?[0-9]+$/.test(entered) || !Number.isSafeInteger(difference) ||
+          !Number.isSafeInteger(total) || total < 0) {
+        invoiceTotal.textContent = "مبلغ تعدیل فاکتور را بررسی کنید.";
+        return null;
+      }
+      if (cashOnly && otherParts.every(input => validAmount(input, 0) === 0)) cash.value = String(total);
+      invoiceTotal.textContent = "جمع اقلام " + money(itemTotal) + " · مبلغ نهایی پیشنهادی " + money(total);
+      return {total, adjustment: difference};
     }
-    total.addEventListener("input", () => updateInvoice(false));
-    updateInvoice(false);
+    adjustment.addEventListener("input", updateInvoice);
+    updateInvoice();
     const note = field(editor, "توضیح اصلاحیه برای مشتری");
     let retry = null;
     const saveStatus = element("p");
     saveStatus.setAttribute("role", "status");
     editor.append(button("ارسال اصلاحیه به اپ مشتری", safe(saveStatus, async () => {
       saveStatus.textContent = "";
+      const invoiceAmounts = updateInvoice();
+      if (!invoiceAmounts) throw new Error(invoiceTotal.textContent);
       const proposal = {
-        invoice: invoice.value, shipping: shipping.value, address: address.value, total: enteredAmount(total, 0),
+        invoice: invoice.value, shipping: shipping.value, address: address.value, ...invoiceAmounts,
         settlement: Object.fromEntries(parts.map(([key, input]) => [key, enteredAmount(input, 0)])),
         items: Array.from(items.values(), item => item.read()),
       };
