@@ -35,10 +35,11 @@ jobs:
           stage="$(mktemp)"
           trap 'rm -f "$stage"' EXIT
           expiry="$(($(date +%s) + PROBE_TTL_SECONDS))"
+          policy="$(base64 -w0 config/approved-order-quantity-repair.yaml)"
           {
             cat lib/order-amendments.php
             tail -n +3 scripts/audit-amendment-quantities.php |
-              sed -e "s/__PROBE_TOKEN__/$token/" -e "s/__PROBE_EXPIRES__/$expiry/"
+              sed -e "s/__PROBE_TOKEN__/$token/" -e "s/__PROBE_EXPIRES__/$expiry/" -e "s|__REPAIR_POLICY__|$policy|"
           } > "$stage"
           php -l "$stage"
           PROBE_TOKEN="$token" python3 - "$stage" "$file" <<'PY'
@@ -61,19 +62,31 @@ jobs:
               with open(stage, "rb") as source:
                   ftp.storbinary("STOR /" + file, source)
               try:
-                  req = Request(site + "/" + file, data=b"", headers={"X-GP-Audit-Token": os.environ["PROBE_TOKEN"]})
-                  with urlopen(req, timeout=55) as response:
-                      report = json.load(response)
-                  if report.get("ok") is not True or report.get("read_only") is not True:
-                      raise RuntimeError("The quantity audit could not produce a read-only result.")
-                  print("AMENDMENT_QUANTITY_AUDIT", json.dumps(report))
+                  for mode in ("apply", "verify"):
+                      req = Request(site + "/" + file, data=("mode=" + mode).encode(), headers={"X-GP-Audit-Token": os.environ["PROBE_TOKEN"]})
+                      with urlopen(req, timeout=55) as response:
+                          report = json.load(response)
+                      if report.get("ok") is not True:
+                          raise RuntimeError("Quantity repair failed.")
+                      if mode == "apply":
+                          if report.get("operation") != "apply":
+                              raise RuntimeError("Quantity repair confirmation missing.")
+                          print("APPROVED_QUANTITY_REPAIR", json.dumps(report))
+                      else:
+                          checked = {order["id"]: order for order in report["requested_orders"]}
+                          if report.get("read_only") is not True or any(
+                              checked[order_id]["registered_units"] != qty or checked[order_id]["status"] != "quantities_match"
+                              for order_id, qty in ((355, 220), (358, 59))
+                          ):
+                              raise RuntimeError("Verified order quantities differ from approved quantities.")
+                          print("AMENDMENT_QUANTITY_AUDIT", json.dumps(report))
               except HTTPError as error:
                   try:
                       failure = json.load(error)
                   except ValueError:
                       failure = {}
                   phase = failure.get("phase")
-                  if phase in {"connect", "read_only_transaction", "read_quantities", "decode_quantities", "compare_quantities"}:
+                  if phase in {"connect", "read_only_transaction", "write_transaction", "read_quantities", "decode_quantities", "apply_quantities", "compare_quantities"}:
                       print("Audit stopped during", phase, "SQLSTATE", failure.get("sql_state"))
                   raise
               finally:

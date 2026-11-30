@@ -109,6 +109,85 @@ final class GpAmendmentQuantityAudit
         ksort($totals);
         return $totals;
     }
+
+    /** Apply only the two reviewed quantity changes against an unchanged fulfillment snapshot. */
+    public static function repair(array &$orders, array $inventory, array $targets): array
+    {
+        $results = [];
+        foreach ($orders as &$order) {
+            $id = (int) ($order['id'] ?? 0);
+            if (!isset($targets[$id])) continue;
+            $policy = $targets[$id];
+            $history = $order['amendments'] ?? [];
+            $last = $history ? end($history) : null;
+            $accepted = self::latestAccepted($history);
+            $lines = $accepted['items'] ?? [];
+            if (($last['status'] ?? '') === 'pending' || array_column($lines, 'quantity') !== $policy['accepted']) {
+                throw new RuntimeException('Amendment changed', 11);
+            }
+            $current = $order['items'] ?? [];
+            $purchase = $order['purchase_items'] ?? [];
+            $expected = self::quantities($lines, 'quantity');
+            if (self::quantities($current, 'qty') === $expected && self::quantities($purchase, 'qty') === $expected) {
+                $results[$id] = ['units' => array_sum($expected), 'changed' => false];
+                continue;
+            }
+            if (($order['status'] ?? '') !== 'ثبت شده' || !empty($order['deleted']) || !empty($order['exit_items'])
+                || !empty($order['shipment_batches']) || !empty($order['exit_device_qty'])
+                || array_map('intval', array_column($current, 'qty')) !== $policy['registered']
+                || array_map('intval', array_column($purchase, 'qty')) !== $policy['registered']
+                || array_column($current, 'product') !== array_column($purchase, 'product')) {
+                throw new RuntimeException('Fulfillment snapshot changed', 12);
+            }
+            foreach ($current as $item) {
+                if (!empty($item['serials'])) throw new RuntimeException('Order has allocated serials', 13);
+            }
+            foreach ($inventory as $item) {
+                if ((int) ($item['order_id'] ?? 0) === $id) throw new RuntimeException('Order has allocated inventory', 13);
+            }
+            foreach ($lines as $index => $line) {
+                $product = $line['product'];
+                $qty = $line['quantity'];
+                if (isset($purchase[$index])) {
+                    if ($purchase[$index]['product'] !== $product
+                        || ($line['original_index'] ?? $index) !== $index
+                        || count($current[$index]['purchase_lines'] ?? []) > 1) {
+                        throw new RuntimeException('Purchase row changed', 14);
+                    }
+                    if ((int) $purchase[$index]['qty'] === $qty) continue;
+                    $purchase[$index]['qty'] = $qty;
+                    $purchase[$index]['line_total'] = $qty * (int) ($purchase[$index]['unit_price'] ?? $purchase[$index]['price'] ?? 0);
+                    $current[$index]['qty'] = $qty;
+                    $current[$index]['line_total'] = $purchase[$index]['line_total'];
+                    if (isset($current[$index]['purchase_lines'])) $current[$index]['purchase_lines'] = [$purchase[$index]];
+                    continue;
+                }
+                if (isset($line['original_index']) || in_array($product, array_column($purchase, 'product'), true)
+                    || !is_int($line['unit']) || $line['unit'] < 0) {
+                    throw new RuntimeException('Unexpected new purchase row', 15);
+                }
+                $priceKeys = ['serial' => 'serial_1_50', 'panel' => 'panel', 'agent' => 'sales_agent'];
+                $priceLabels = ['serial' => 'سریال آزاد', 'panel' => 'ثبت در پنل', 'agent' => 'عامل فروش'];
+                $type = $line['type'] ?? '';
+                if (!isset($priceKeys[$type])) throw new RuntimeException('Unexpected purchase type', 16);
+                $purchase[$index] = ['product' => $product, 'qty' => $qty, 'unit_price' => $line['unit'],
+                    'line_total' => $qty * $line['unit'], 'price_key' => $priceKeys[$type],
+                    'price_label' => $priceLabels[$type], 'panel_switch' => (string) ($line['switch'] ?? '')];
+                $current[$index] = $purchase[$index] + ['purchase_lines' => [$purchase[$index]], 'serials' => []];
+            }
+            if (self::quantities($current, 'qty') !== $expected || self::quantities($purchase, 'qty') !== $expected) {
+                throw new RuntimeException('Result differs from approved quantities', 17);
+            }
+            $order['items'] = $current;
+            $order['purchase_items'] = $purchase;
+            $order['history'][] = ['at' => date('Y-m-d H:i:s'), 'by' => 'system-repair',
+                'action' => 'همگام‌سازی تعداد با اصلاحیهٔ پذیرفته‌شده'];
+            $results[$id] = ['units' => array_sum($expected), 'changed' => true];
+        }
+        unset($order);
+        if (count($results) !== count($targets)) throw new RuntimeException('Order not found', 18);
+        return $results;
+    }
 }
 
 if (PHP_SAPI === 'cli') return;
@@ -125,22 +204,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || time() > (int) '__PROBE_EXP
 $phase = 'connect';
 try {
     $settings = require __DIR__.'/config.php';
+    date_default_timezone_set($settings['timezone'] ?? 'Asia/Tehran');
     $mysql = $settings['mysql'];
     $dsn = 'mysql:host='.($mysql['host'] ?? 'localhost').';port='.($mysql['port'] ?? 3306)
         .';dbname='.$mysql['database'].';charset=utf8mb4';
     $pdo = new PDO($dsn, $mysql['username'], $mysql['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-    $phase = 'read_only_transaction';
-    $pdo->exec('SET TRANSACTION READ ONLY');
+    $mode = $_POST['mode'] ?? '';
+    if (!in_array($mode, ['apply', 'verify'], true)) throw new RuntimeException('Invalid audit mode', 19);
+    $write = $mode === 'apply';
+    $phase = $write ? 'write_transaction' : 'read_only_transaction';
+    if (!$write) $pdo->exec('SET TRANSACTION READ ONLY');
     $pdo->beginTransaction();
     $phase = 'read_quantities';
-    $snapshot = $pdo->query('SELECT state_json FROM ghadir_state WHERE id=1')->fetchColumn();
+    $snapshot = $pdo->query('SELECT state_json, revision FROM ghadir_state WHERE id=1'.($write ? ' FOR UPDATE' : ''))->fetch(PDO::FETCH_ASSOC);
     $phase = 'decode_quantities';
-    if (!is_string($snapshot)) throw new RuntimeException('Order snapshot unavailable', 1);
-    $decoded = json_decode($snapshot, true, 512, JSON_THROW_ON_ERROR);
+    if (!is_array($snapshot)) throw new RuntimeException('Order snapshot unavailable', 1);
+    $decoded = json_decode($snapshot['state_json'], true, 512, JSON_THROW_ON_ERROR);
     if (!is_array($decoded['orders'] ?? null)) throw new RuntimeException('Order collection unavailable', 2);
     $orders = $decoded['orders'];
     $inventory = $decoded['inventory'] ?? null;
-    unset($decoded, $snapshot);
     if (!is_array($inventory)) {
         $phase = 'read_quantities';
         $inventory = [];
@@ -150,6 +232,25 @@ try {
             if ((int) ($record['order_id'] ?? 0) > 0) $inventory[] = $record;
         }
         $statement->closeCursor();
+    }
+    if ($write) {
+        $phase = 'apply_quantities';
+        $targets = json_decode(base64_decode('__REPAIR_POLICY__', true), true, 32, JSON_THROW_ON_ERROR);
+        $result = GpAmendmentQuantityAudit::repair($decoded['orders'], $inventory, $targets);
+        $revision = (int) $snapshot['revision'];
+        if (in_array(true, array_column($result, 'changed'), true)) {
+            $encoded = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            $checksum = hash('sha256', $encoded);
+            $update = $pdo->prepare('UPDATE ghadir_state SET state_json=?, revision=?, checksum=?, updated_at=NOW() WHERE id=1 AND revision=?');
+            $update->execute([$encoded, $revision + 1, $checksum, $revision]);
+            if ($update->rowCount() !== 1) throw new RuntimeException('State revision changed', 20);
+            $audit = $pdo->prepare('INSERT INTO ghadir_state_audit (revision,checksum,bytes) VALUES (?,?,?)');
+            $audit->execute([$revision + 1, $checksum, strlen($encoded)]);
+            ++$revision;
+        }
+        $pdo->commit();
+        echo json_encode(['ok' => true, 'operation' => 'apply', 'orders' => $result, 'revision' => $revision], JSON_THROW_ON_ERROR);
+        exit;
     }
     $pdo->rollBack();
     $phase = 'compare_quantities';
