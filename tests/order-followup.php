@@ -118,7 +118,44 @@ $corrected = $workflow->proposeAmendment($amountFixture, $stale, $now);
 $assert($corrected['total'] === 1100 && $corrected['adjustment'] === -100, 'The line total and explicit discount determine the proposed amount.');
 $assert($review->decide($amountFixture, $corrected['id'], 'accepted', $now)['total'] === 1100,
     'Acceptance must preserve the validated proposed amount.');
+$openOrder = $originalShipped;
+unset($openOrder['exit_items']);
+$openOrder['status'] = 'ثبت شده';
+$openOrder['items'] = [$openOrder['purchase_items'][0] + ['serials' => ['FIXTURE-ALLOCATED']]];
+$openRevision = $revision;
+$openRevision['basis'] = $review->summary($openOrder)['amendment_basis'];
+$openRevision['proposal']['items'] = [
+    ['product' => 'Original', 'quantity' => 3, 'unit' => 100, 'type' => 'serial', 'original_index' => 0],
+    ['product' => 'Added', 'quantity' => 2, 'unit' => 150, 'type' => 'panel', 'original_index' => null],
+];
+$entry = $workflow->proposeAmendment($openOrder, $openRevision, $now);
+$assert(array_column($openOrder['items'], 'qty') === [1], 'A proposal alone may not change fulfillment.');
+$acceptedOpen = $review->decide($openOrder, $entry['id'], 'accepted', $now);
+$assert($acceptedOpen['items_applied'] && array_column($openOrder['items'], 'qty') === [3, 2]
+    && array_column($openOrder['purchase_items'], 'unit_price') === [100, 150]
+    && $openOrder['items'][0]['serials'] === ['FIXTURE-ALLOCATED']
+    && $openOrder['estimated_total'] === $originalShipped['estimated_total'],
+    'Acceptance must save edited quantities, prices and added models while preserving serial and accounting records.');
+$savedOpenOrder = $openOrder;
+$review->decide($openOrder, $entry['id'], 'accepted', $now);
+$assert($openOrder === $savedOpenOrder, 'Repeating acceptance must not save the order twice.');
+$blocked = $originalShipped;
+unset($blocked['exit_items']);
+$blocked['status'] = 'ثبت شده';
+$blocked['items'] = [$blocked['purchase_items'][0]];
+$blockedRevision = $revision;
+$blockedRevision['basis'] = $review->summary($blocked)['amendment_basis'];
+$blockedEntry = $workflow->proposeAmendment($blocked, $blockedRevision, $now);
+$beforeBlocked = $blocked;
+$denied(static function () use ($review, &$blocked, $blockedEntry, $now) {
+    $review->decide($blocked, $blockedEntry['id'], 'accepted', $now, [
+        ['order_id' => $blocked['id'], 'product' => 'Original', 'serial' => 'INV-ONLY-FIXTURE'],
+    ]);
+}, 409);
+$assert($blocked === $beforeBlocked, 'An allocated device must block an incompatible amendment before any writes.');
 require_once dirname(__DIR__).'/lib/order-display.php';
+$assert(array_column(GpOrderDisplay::decorate($openOrder)['invoice_amendment']['items'], 'original_index') === [0, 1],
+    'An applied addition uses the new operational row as its next comparison baseline.');
 $view = GpOrderDisplay::decorate($shipped);
 $assert($view['invoice_amendment']['items'][0]['product'] === 'Replacement'
     && $view['invoice_amendment']['total'] === 600, 'Sent proposals must be visible on the staff order.');

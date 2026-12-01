@@ -1055,8 +1055,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=25"></script>'
-        for previous_version in range(1, 25):
+        script = '<script defer src="/assets/order-followup.js?v=26"></script>'
+        for previous_version in range(1, 26):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)

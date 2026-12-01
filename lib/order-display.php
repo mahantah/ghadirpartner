@@ -12,17 +12,19 @@ final class GpOrderDisplay
         if (in_array($proposal['status'] ?? '', ['pending', 'accepted'], true)) {
             $order['invoice_amendment'] = [
                 'status' => $proposal['status'],
+                'items_applied' => !empty($proposal['items_applied']),
                 'label' => $proposal['status'] === 'accepted'
                     ? 'اصلاحیه پذیرفته‌شده توسط مشتری' : 'فاکتور پیشنهادی · در انتظار پاسخ مشتری',
                 'total' => $proposal['total'],
                 'invoice' => (string) ($proposal['invoice'] ?? ''),
                 'shipping' => (string) ($proposal['shipping'] ?? ''),
-                'items' => array_map(static function (array $line): array {
+                'items' => array_map(static function (array $line, int $position) use ($proposal): array {
                     return [
                         'product' => $line['product'], 'qty' => $line['quantity'], 'unit_price' => $line['unit'],
                         'line_total' => $line['quantity'] * $line['unit'],
-                    ] + (array_key_exists('original_index', $line) ? ['original_index' => $line['original_index']] : []);
-                }, $proposal['items']),
+                    ] + (!empty($proposal['items_applied']) ? ['original_index' => $position]
+                        : (array_key_exists('original_index', $line) ? ['original_index' => $line['original_index']] : []));
+                }, $proposal['items'], array_keys($proposal['items'])),
             ];
         }
 

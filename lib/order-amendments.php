@@ -1,11 +1,14 @@
 <?php
 declare(strict_types=1);
 
-/** Manage customer-approved proposals separately from the live order and its ledgers. */
+require_once __DIR__.'/native-order-flow.php';
+
+/** Reconcile accepted fulfillment changes while keeping accounting under its existing review flow. */
 final class GpOrderAmendments
 {
     private const PARTS = ['cash_amount', 'check_amount', 'credit_amount', 'wallet_amount'];
     private const PURCHASE_TYPES = ['serial', 'panel', 'agent'];
+    private const OPEN_FULFILLMENT_STAGES = ['در انتظار تأیید سفارش', 'ثبت شده', 'در حال آماده سازی', 'آماده ارسال'];
     private array $policy;
 
     /** Reuse the configured follow-up limits for amounts and text. */
@@ -56,12 +59,16 @@ final class GpOrderAmendments
         $history = $order['amendments'] ?? [];
         $latest = $history ? end($history) : null;
         if ($latest !== null) unset($latest['order_hash'], $latest['request_hash']);
+        $current = $this->eligible($order) ? $this->current($order) : null;
+        if ($current !== null && isset($order['applied_amendment_adjustment'])) {
+            $current['invoice_adjustment'] = $order['applied_amendment_adjustment'];
+        }
         return [
             'can_propose_amendment' => $this->eligible($order),
             'amendment' => $latest,
             'amendment_basis' => $this->basis($order),
             'amendment_mixed_terms' => $this->mixedTerms($order),
-            'amendment_current' => $this->eligible($order) ? $this->current($order) : null,
+            'amendment_current' => $current,
         ];
     }
 
@@ -163,16 +170,100 @@ final class GpOrderAmendments
     }
 
     /** Accept or reject exactly the latest proposal using the authenticated order owner. */
-    public function decide(array &$order, string $id, string $decision, string $now): array
+    public function decide(array &$order, string $id, string $decision, string $now, array $inventory = []): array
     {
         $entry = &$this->latest($order, $id);
         if ($entry['status'] === $decision) return $entry;
         if ($entry['status'] !== 'pending' || $entry['order_hash'] !== $this->orderHash($order)) {
             throw new DomainException('سفارش یا اصلاحیه تغییر کرده است. جزئیات جدید را بررسی کنید.', 409);
         }
+        if ($decision === 'accepted' && $this->fulfillmentIsOpen($order)) {
+            $this->applyFulfillment($order, $entry, $inventory);
+            $entry['items_applied'] = true;
+        }
         $entry['status'] = $decision;
         $entry['decided_at'] = $now;
         return $entry;
+    }
+
+    private function fulfillmentIsOpen(array $order): bool
+    {
+        return in_array($order['status'] ?? '', self::OPEN_FULFILLMENT_STAGES, true)
+            && empty($order['deleted']) && empty($order['exit_items']) && empty($order['exit_device_qty'])
+            && empty($order['shipment_batches']);
+    }
+
+    private function applyFulfillment(array &$order, array $proposal, array $inventory): void
+    {
+        $policy = (new GpOrderPolicyRepository(dirname(__DIR__).'/config/native-order-flow.yaml'))->load();
+        $flow = new GpCustomerOrderFlow($policy);
+        $original = array_values($order['purchase_items']);
+        $serialQuantities = [];
+        $subtotal = 0;
+        foreach ($proposal['items'] as $line) {
+            if ($line['type'] === 'serial') {
+                $product = $line['product'];
+                $serialQuantities[$product] = ($serialQuantities[$product] ?? 0) + $line['quantity'];
+            }
+        }
+        $purchases = [];
+        foreach ($proposal['items'] as $position => $line) {
+            $index = array_key_exists('original_index', $line) ? $line['original_index'] : $position;
+            $base = $index === null ? [] : ($original[$index] ?? []);
+            $priceKey = $base['price_key'] ?? '';
+            $product = $line['product'];
+            switch ($line['type']) {
+                case 'serial':
+                    $key = $serialQuantities[$product] <= $policy['serial_tier_threshold'] ? 'serial_1_50' : 'serial_51_200';
+                    $label = 'سریال آزاد';
+                    break;
+                case 'panel':
+                    $key = strpos($priceKey, 'panel_') === 0 ? $priceKey : 'panel_cash';
+                    $label = 'ثبت در پنل';
+                    break;
+                default:
+                    $key = 'sales_agent';
+                    $label = 'عامل فروش';
+                    break;
+            }
+            $total = $line['unit'] * $line['quantity'];
+            $subtotal += $total;
+            $purchases[] = [
+                'product' => $product, 'qty' => $line['quantity'], 'unit_price' => $line['unit'],
+                'line_total' => $total, 'price_key' => $key, 'price_label' => $priceKey === $key ? ($base['price_label'] ?? $label) : $label,
+                'panel_switch' => $line['switch'],
+            ] + ($product === ($base['product'] ?? '') ? $base : []);
+        }
+        $actualItems = $order['items'] ?? [];
+        $actual = array_column($actualItems, null, 'product');
+        if (count($actual) !== count($actualItems)) {
+            throw new DomainException('اقلام انبار این سفارش نیاز به بررسی دارند.', 409);
+        }
+        $rows = array_column($flow->fulfillmentItems($purchases), null, 'product');
+        $allocated = [];
+        foreach ($actual as $product => $row) {
+            $allocated[$product] = array_fill_keys($row['serials'] ?? [], true);
+        }
+        foreach ($inventory as $unit) {
+            if ((int) ($unit['order_id'] ?? 0) === (int) $order['id'] && !empty($unit['serial'])) {
+                $allocated[$unit['product']][(string) $unit['serial']] = true;
+            }
+        }
+        foreach ($allocated as $product => $serials) {
+            if (count($serials) > ($rows[$product]['qty'] ?? 0)) {
+                throw new DomainException('تعداد اصلاحیه با سریال‌های تخصیص‌یافته سازگار نیست. از پشتیبانی بخواهید سفارش را بررسی کند.', 409);
+            }
+        }
+        foreach ($rows as $product => &$row) {
+            if ($row['qty'] > $policy['maximum_quantity']) {
+                throw new DomainException('مجموع تعداد این مدل بیش از حد مجاز است.', 422);
+            }
+            $row += $actual[$product] ?? ['serials' => []];
+        }
+        unset($row);
+        $order['items'] = array_values($rows);
+        $order['purchase_items'] = $purchases;
+        $order['applied_amendment_adjustment'] = $proposal['total'] - $subtotal;
     }
 
     /** Track manual accounting and dispatch follow-up independently after customer acceptance. */
