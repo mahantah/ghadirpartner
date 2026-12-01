@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   inspect:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/audit-amendment-quantities'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/check-order-366'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 6

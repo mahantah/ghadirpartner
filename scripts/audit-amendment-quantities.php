@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Compare accepted quantities with both order representations and simulate the proposed fix in memory. */
 final class GpAmendmentQuantityAudit
 {
-    /** Return only aggregate counts and the two order numbers already raised by the owner. */
+    /** Return only aggregate counts for the order requested by the owner. */
     public static function report(array $orders, array $inventory): array
     {
         $report = [
@@ -19,7 +19,7 @@ final class GpAmendmentQuantityAudit
             'requested_orders' => [],
         ];
         foreach ($orders as $order) {
-            if (!is_array($order) || !empty($order['deleted'])) continue;
+            if (!is_array($order) || (int) ($order['id'] ?? 0) !== 366 || !empty($order['deleted'])) continue;
             ++$report['orders_checked'];
             $history = $order['amendments'] ?? [];
             $last = $history ? end($history) : null;
@@ -42,11 +42,19 @@ final class GpAmendmentQuantityAudit
                 ++$report[$status];
             }
             $id = (int) ($order['id'] ?? 0);
-            if (in_array($id, [355, 358], true)) {
+            if ($id === 366) {
                 $report['requested_orders'][] = [
                     'id' => $id,
                     'status' => $status,
                     'registered_units' => array_sum($registered),
+                    'purchase_units' => array_sum(self::quantities($order['purchase_items'] ?? [], 'qty')),
+                    'accepted_invoice_total' => $accepted['total'] ?? null,
+                    'registered_purchase_subtotal' => array_sum(array_column($order['purchase_items'] ?? [], 'line_total')),
+                    'accepted_purchase_subtotal' => $accepted === null ? null : array_sum(array_map(
+                        static fn (array $line): int => (int) $line['unit'] * (int) $line['quantity'],
+                        $accepted['items'] ?? []
+                    )),
+                    'newer_proposal_pending' => $pending,
                     'accepted_units' => $accepted === null ? null : array_sum(self::quantities($accepted['items'] ?? [], 'quantity')),
                 ];
             }
@@ -110,7 +118,7 @@ try {
         $statement = $pdo->query('SELECT record_json FROM ghadir_inventory_serials');
         while (($raw = $statement->fetchColumn()) !== false) {
             $record = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-            if ((int) ($record['order_id'] ?? 0) > 0) $inventory[] = $record;
+            if ((int) ($record['order_id'] ?? 0) === 366) $inventory[] = $record;
         }
         $statement->closeCursor();
     }
