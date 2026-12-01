@@ -1,0 +1,82 @@
+name: Read-only accepted amendment quantity audit
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [work/apply-approved-order-quantities]
+    paths: ['.github/workflows/audit-amendment-quantities.yml', 'scripts/audit-amendment-quantities.php']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghadirpartner-production-web
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/check-order-366'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the temporary aggregate probe
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          PROBE_TTL_SECONDS: '180'
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(openssl rand -hex 32)"
+          echo "::add-mask::$token"
+          file="__gp_quantity_audit_${GITHUB_RUN_ID}_$(openssl rand -hex 12).php"
+          stage="$(mktemp)"
+          trap 'rm -f "$stage"' EXIT
+          expiry="$(($(date +%s) + PROBE_TTL_SECONDS))"
+          {
+            cat lib/order-amendments.php
+            tail -n +3 scripts/audit-amendment-quantities.php |
+              sed -e "s/__PROBE_TOKEN__/$token/" -e "s/__PROBE_EXPIRES__/$expiry/"
+          } > "$stage"
+          php -l "$stage"
+          PROBE_TOKEN="$token" python3 - "$stage" "$file" <<'PY'
+          import json
+          import os
+          import ssl
+          import sys
+          from ftplib import FTP_TLS
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          stage, file = sys.argv[1:]
+          config = json.loads(Path("config/portal-privacy-release.yaml").read_text())
+          site = config["portal_url"].rsplit("/partners/", 1)[0]
+          with FTP_TLS(context=ssl.create_default_context(), timeout=config["ftp_timeout"]) as ftp:
+              ftp.connect(config["ftp_host"], config["ftp_port"])
+              ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
+              ftp.prot_p()
+              with open(stage, "rb") as source:
+                  ftp.storbinary("STOR /" + file, source)
+              try:
+                  req = Request(site + "/" + file, data=b"", headers={"X-GP-Audit-Token": os.environ["PROBE_TOKEN"]})
+                  with urlopen(req, timeout=55) as response:
+                      report = json.load(response)
+                  if report.get("ok") is not True or report.get("read_only") is not True:
+                      raise RuntimeError("The quantity audit could not produce a read-only result.")
+                  print("AMENDMENT_QUANTITY_AUDIT", json.dumps(report))
+              except HTTPError as error:
+                  try:
+                      failure = json.load(error)
+                  except ValueError:
+                      failure = {}
+                  phase = failure.get("phase")
+                  if phase in {"connect", "read_only_transaction", "read_quantities", "decode_quantities", "compare_quantities"}:
+                      print("Audit stopped during", phase, "SQLSTATE", failure.get("sql_state"))
+                  raise
+              finally:
+                  ftp.delete("/" + file)
+                  print("Temporary audit endpoint removed.")
+          PY
