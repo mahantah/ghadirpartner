@@ -1,4 +1,4 @@
-name: Read-only accepted amendment quantity audit
+name: Reconcile accepted amendment for order 366
 
 on:
   pull_request:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   inspect:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/audit-amendment-quantities'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/repair-approved-order-366'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 6
@@ -42,6 +42,27 @@ jobs:
               sed -e "s/__PROBE_TOKEN__/$token/" -e "s/__PROBE_EXPIRES__/$expiry/" -e "s|__REPAIR_POLICY__|$policy|"
           } > "$stage"
           php -l "$stage"
+          php -r '
+              require $argv[1];
+              $unit = 14500000;
+              $purchase = ["product" => "fixture", "qty" => 7, "unit_price" => $unit, "line_total" => 7 * $unit];
+              $accepted = ["status" => "accepted", "total" => 6 * $unit,
+                  "items" => [["product" => "fixture", "quantity" => 6, "unit" => $unit]]];
+              $original = ["id" => 366, "status" => "ثبت شده", "items" => [$purchase + ["serials" => ["preserved"]]],
+                  "purchase_items" => [$purchase], "amendments" => [$accepted]];
+              $policy = json_decode(file_get_contents($argv[2]), true, 32, JSON_THROW_ON_ERROR);
+              $orders = [$original];
+              $result = GpAmendmentQuantityAudit::repair($orders, [], $policy);
+              if (!$result[366]["changed"] || $orders[0]["items"][0]["qty"] !== 6
+                  || $orders[0]["items"][0]["serials"] !== ["preserved"]
+                  || $orders[0]["purchase_items"][0]["line_total"] !== 6 * $unit) exit(1);
+              if (GpAmendmentQuantityAudit::repair($orders, [], $policy)[366]["changed"]) exit(1);
+              $orders = [$original];
+              $orders[0]["exit_device_qty"] = 1;
+              try { GpAmendmentQuantityAudit::repair($orders, [], $policy); }
+              catch (RuntimeException $exception) { exit($exception->getCode() === 12 ? 0 : 1); }
+              exit(1);
+          ' "$stage" config/approved-order-quantity-repair.yaml
           PROBE_TOKEN="$token" python3 - "$stage" "$file" <<'PY'
           import json
           import os
@@ -62,22 +83,23 @@ jobs:
               with open(stage, "rb") as source:
                   ftp.storbinary("STOR /" + file, source)
               try:
-                  for mode in ("apply", "verify"):
+                  for mode in ("plan", "apply", "verify"):
                       req = Request(site + "/" + file, data=("mode=" + mode).encode(), headers={"X-GP-Audit-Token": os.environ["PROBE_TOKEN"]})
                       with urlopen(req, timeout=55) as response:
                           report = json.load(response)
                       if report.get("ok") is not True:
                           raise RuntimeError("Quantity repair failed.")
-                      if mode == "apply":
-                          if report.get("operation") != "apply":
+                      if mode in {"plan", "apply"}:
+                          if report.get("operation") != mode:
                               raise RuntimeError("Quantity repair confirmation missing.")
                           print("APPROVED_QUANTITY_REPAIR", json.dumps(report))
                       else:
                           checked = {order["id"]: order for order in report["requested_orders"]}
-                          if report.get("read_only") is not True or any(
-                              checked[order_id]["registered_units"] != qty or checked[order_id]["status"] != "quantities_match"
-                              for order_id, qty in ((355, 220), (358, 59))
-                          ):
+                          expected = json.loads(Path("config/approved-order-quantity-repair.yaml").read_text())["366"]
+                          order = checked[366]
+                          if (report.get("read_only") is not True or order["status"] != "quantities_match"
+                              or order["registered_units"] != expected["accepted_units"]
+                              or order["registered_subtotal"] != expected["accepted_subtotal"]):
                               raise RuntimeError("Verified order quantities differ from approved quantities.")
                           print("AMENDMENT_QUANTITY_AUDIT", json.dumps(report))
               except HTTPError as error:
