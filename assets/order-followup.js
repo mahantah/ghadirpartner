@@ -97,7 +97,7 @@
   /** Show revised quantities in the status dialog while retaining native serial controls. */
   function statusItemsHtml(order, registeredItems) {
     const revision = order.invoice_amendment;
-    if (!revision?.items?.length) return registeredItems;
+    if (!revision?.items?.length || revision.items_applied) return registeredItems;
     const summary = element("section");
     summary.className = "card";
     const count = revision.items.reduce((sum, item) => sum + Number(item.qty), 0);
@@ -306,7 +306,7 @@
     const pending = data.amendment;
     const inline = requests.classList.contains?.("gp-preorder-edit");
     const current = data.amendment_current;
-    const originalAdjustment = current ? current.total - amendmentSubtotal(current.items) : 0;
+    const originalAdjustment = current?.invoice_adjustment ?? (current ? current.total - amendmentSubtotal(current.items) : 0);
     if (pending) {
       const status = {pending: "در انتظار پاسخ مشتری", accepted: "تأیید مشتری ثبت شد", rejected: "مشتری اصلاحیه را رد کرد"}[pending.status];
       panel.append(element("p", "نسخهٔ " + pending.version.toLocaleString("fa-IR") + " · " + status));
@@ -464,7 +464,7 @@
       item.querySelector("select").focus();
       updateInvoice();
     });
-    original.items.forEach((row, index) => add(row, Object.hasOwn(row, "original_index") ? row.original_index : index));
+    original.items.forEach((row, index) => add(row, !original.items_applied && Object.hasOwn(row, "original_index") ? row.original_index : index));
     preview.before(addItem);
     const termsEditor = element("details");
     termsEditor.className = "gp-amendment-terms";
