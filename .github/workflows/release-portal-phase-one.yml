@@ -15,7 +15,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 10
+    timeout-minutes: 25
     env:
       FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
@@ -52,4 +52,4 @@ jobs:
           python3 scripts/release-portal-phase-one.py inspect
       - name: Apply and verify phase one
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: python3 scripts/release-portal-phase-one.py apply
+        run: python3 -u scripts/release-portal-phase-one.py apply
