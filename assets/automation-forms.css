@@ -56,3 +56,22 @@
         grid-column: 1 / -1;
     }
 }
+.gp-field-error {
+  display: block;
+  color: #b42318;
+  font-size: .82rem;
+  margin-block-start: .25rem;
+}
+.gp-field-error[hidden] { display: none; }
+:is(input, select, textarea)[aria-invalid="true"] { border-color: #b42318; }
+.gp-amount-dialog {
+  direction: rtl;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 1px solid #d5dfeb;
+  border-radius: .75rem;
+  color: #102a43;
+}
+.gp-amount-dialog label, .gp-amount-dialog input { display: block; width: 100%; }
+.gp-amount-dialog input { margin-block: .5rem; }
+.gp-amount-dialog button { margin: .25rem .25rem 0 0; }

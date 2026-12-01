@@ -946,7 +946,11 @@ class CustomerPurchaseReportStage:
         )
         old_badge = "${detailPayBadge(o.payment_status)}${o.payment_method_label?"
         new_badge = "${window.gpOrderFollowup?.settlementHtml(o,detailPayBadge(o.payment_status))??detailPayBadge(o.payment_status)}${o.payment_method_label?"
-        app = self._insert(app, old_badge, new_badge)
+        single_badge = new_badge.replace("o.payment_method_label?", "!o.online_payment_label&&o.payment_method_label?")
+        if single_badge not in app:
+            if new_badge not in app:
+                app = self._insert(app, old_badge, new_badge)
+            app = self._insert(app, new_badge, single_badge)
         modal = '${paymentDetailHtml(o)}<select id="pstatus"'
         app = self._insert(
             app, modal, "${window.gpOrderFollowup?.settlementHtml(o)??''}" + modal
@@ -1051,8 +1055,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=24"></script>'
-        for previous_version in range(1, 24):
+        script = '<script defer src="/assets/order-followup.js?v=25"></script>'
+        for previous_version in range(1, 25):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -1485,9 +1489,18 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
         )
         old_form_styles = 'href="/assets/automation-forms.css?v=1"'
         new_form_styles = 'href="/assets/automation-forms.css?v=2"'
-        if new_form_styles not in app:
+        current_form_styles = 'href="/assets/automation-forms.css?v=3"'
+        if new_form_styles not in app and current_form_styles not in app:
             app = self._insert(app, closing, "\n" + form_loaders + closing)
             app = self._insert(app, old_form_styles, new_form_styles)
+        app = self._insert(app, new_form_styles, current_form_styles)
+        app = self._insert(app, 'src="/assets/automation-forms.js?v=1"', 'src="/assets/automation-forms.js?v=2"')
+        total_prompt = "prompt('مبلغ نهایی قابل پرداخت (تومان):',moneyInputValue(estimated||0))"
+        app = app.replace(
+            total_prompt,
+            "await window.gpAutomationForms.promptAmount('مبلغ نهایی قابل پرداخت (تومان)',estimated||0)",
+            1,
+        )
         app = self._insert(
             app,
             """map(([category,rows],idx)=>`<details class="sms-template-group" ${idx===0?'open':''}>""",

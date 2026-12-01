@@ -3,6 +3,7 @@
 <title>نمونه جزئیات سفارش — داده ساختگی</title>
 <link rel="stylesheet" href="../assets/order-details-v2.css">
 <link rel="stylesheet" href="../assets/order-followup.css">
+<link rel="stylesheet" href="../assets/automation-forms.css">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eaf0f6;font:14px Tahoma,Arial;color:#102a43}
 button,a{font:inherit;cursor:pointer}.hidden{display:none!important}
@@ -70,6 +71,7 @@ const ORD=[{id:1,number:'DEMO-000001',customer_id:1,customer_name:'مشتری ن
  history:[{at:'۱۴۰۵/۰۷/۲۸ — ۱۴:۳۰',by:'حساب نمونه',action:'سفارش توسط مشتری ثبت شد؛ در انتظار بررسی واحد فروش'}]}];
 </script>
 <script src="../assets/order-details-v2.js"></script>
+<script src="../assets/automation-forms.js"></script>
 <script src="../assets/order-followup.js"></script>
 <script>
 $('opener').onclick=()=>openOrderDetails(1);
@@ -192,6 +194,18 @@ try{
   itemRows[0].open=true;
   const [quantity,unit]=itemRows[0].querySelectorAll('input');
   const [product,type]=itemRows[0].querySelectorAll('select');
+  const nativeValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+  check(nativeValue.get.call(unit)==='10,000,000'&&unit.value==='10000000','price displays grouped toman without changing the saved value');
+  const paymentFixture=document.createElement('form');
+  paymentFixture.innerHTML='<select><option value="installment">قسطی</option><option value="irankish">آنلاین (ایران‌کیش)</option></select><input name="paymentAmount" type="number" value="1234567" required><input name="quantity" type="number" value="1234">';
+  document.body.append(paymentFixture);
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const paymentSelect=paymentFixture.querySelector('select');
+  check(!Array.from(paymentSelect.options).some(option=>option.value==='installment')&&paymentSelect.value===''&&paymentSelect.required,'removed installment does not silently select a different method');
+  check(Array.from(paymentSelect.options).find(option=>option.value==='irankish').textContent==='پرداخت آنلاین','online caption changes without changing the gateway value');
+  const [paymentAmount,unformattedQuantity]=paymentFixture.querySelectorAll('input');
+  check(nativeValue.get.call(paymentAmount)==='1,234,567'&&new FormData(paymentFixture).get('paymentAmount')==='1234567'&&nativeValue.get.call(unformattedQuantity)==='1234','native form keeps numeric payload and leaves quantities alone');
+  paymentFixture.remove();
   check(Array.from(product.options).map(option=>option.value).join(',')===',I80,I90','models are limited to stock and the current model');
   product.value='I80';quantity.value='۲';unit.value='۱۴۰۰۰۰۰۰';type.value='agent';
   unit.dispatchEvent(new Event('input',{bubbles:true}));
@@ -209,8 +223,14 @@ try{
   check(invoicePreview.querySelectorAll('li').length===3&&invoicePreview.textContent.includes('۷۶٬۰۰۰٬۰۰۰'),'added line updates invoice immediately');
   newItem.querySelector('button').click();
   check(invoicePreview.querySelectorAll('li').length===2&&invoicePreview.textContent.includes('۷۳٬۰۰۰٬۰۰۰'),'removed line updates invoice immediately');
-  editor.querySelector(':scope > label textarea').value='تغییر اقلام نمونه';
-  Array.from(editor.querySelectorAll('button')).find(btn=>btn.textContent==='ارسال اصلاحیه به اپ مشتری').click();
+  const note=editor.querySelector(':scope > label textarea');
+  const sendAmendment=Array.from(editor.querySelectorAll('button')).find(btn=>btn.textContent==='ارسال اصلاحیه به اپ مشتری');
+  sendAmendment.click();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  check(!amendmentAction&&note.nextElementSibling?.classList.contains('gp-field-error')&&note.getAttribute('aria-invalid')==='true','empty mandatory notes show an error directly below the field');
+  note.value='تغییر اقلام نمونه';
+  note.dispatchEvent(new Event('input',{bubbles:true}));
+  sendAmendment.click();
   await new Promise(resolve=>setTimeout(resolve,0));
   check(JSON.stringify(amendmentAction?.proposal.items)===JSON.stringify([
     {product:'I80',quantity:2,unit:14000000,type:'agent',original_index:0,switch:''},
