@@ -17,7 +17,7 @@
     const pending = review && !(review.checked?.settlement && review.checked?.shipping);
     const online = order.online_payment_label ? element("small", order.online_payment_label).outerHTML : "";
     const receipt = order.online_payment_receipt;
-    const result = receipt ? element("small", "ایران‌کیش: " + receipt.status +
+    const result = receipt ? element("small", receipt.status +
       " · کد پیگیری " + receipt.reference + " · " + money(receipt.amount)).outerHTML : "";
     const editBadge = online + result + (pending
       ? '<span class="badge pay-check">ویرایش شده · نیاز به بررسی</span>'
@@ -153,8 +153,10 @@
     input.value = String(value);
     if (isAmount) input.inputMode = "numeric";
     else input.maxLength = 500;
+    if (isAmount && /تومان/.test(label)) input.setAttribute("data-gp-amount", "");
     wrapper.append(input);
     form.append(wrapper);
+    if (isAmount && /تومان/.test(label)) window.gpAutomationForms?.formatCurrency(input);
     return input;
   }
   function section(parent, title) {
@@ -196,6 +198,30 @@
     }
     return amount;
   }
+
+  /** Make required-field errors visible even inside a collapsed item editor. */
+  function invalidField(input, message) {
+    for (let block = input.parentElement; block; block = block.parentElement) {
+      if (block.tagName === "DETAILS") block.open = true;
+    }
+    window.gpAutomationForms?.fieldError(input, message);
+    input.focus();
+    const error = new Error(message);
+    error.inline = Boolean(window.gpAutomationForms);
+    throw error;
+  }
+
+  /** Read a mandatory selection or description. */
+  function requiredValue(input, message) {
+    if (!input.value.trim()) invalidField(input, message);
+    return input.value;
+  }
+
+  /** Validate a committed numeric input at its point of entry. */
+  function submittedAmount(input, minimum, message = "مبلغ معتبر به تومان وارد کنید.") {
+    try { return enteredAmount(input, minimum); }
+    catch { return invalidField(input, input.value.trim() ? message : "این کادر را تکمیل کنید."); }
+  }
   function showProof(card, id, proof, label, seen, safe, message) {
     const row = group(card, "gp-followup-proof");
     const area = element("div");
@@ -234,8 +260,8 @@
       if (action === "approve" && (!proofs.length || seen.size !== proofs.length)) {
         throw new Error("برای تأیید، ابتدا پیش‌نمایش همهٔ مدارک را باز کنید. برای PDF، فایل را باز یا دانلود کنید.");
       }
-      if (action !== "approve" && !note.value.trim()) throw new Error("دلیل رد یا اصلاح فیش را بنویسید.");
-      const payload = {amount: action === "reject" ? 0 : enteredAmount(amount), note: note.value,
+      if (action !== "approve") requiredValue(note, "دلیل رد یا اصلاح فیش را بنویسید.");
+      const payload = {amount: action === "reject" ? 0 : submittedAmount(amount, 1), note: note.value,
         seen: proofs.length > 0 && seen.size === proofs.length, previous_amount: review.amount};
       if (initialToken) payload.token = initialToken;
       else payload.request_id = review.id;
@@ -278,21 +304,23 @@
     message.dataset.amendmentStatus = "";
     panel.append(message);
     const pending = data.amendment;
+    const inline = requests.classList.contains?.("gp-preorder-edit");
     const current = data.amendment_current;
     const originalAdjustment = current ? current.total - amendmentSubtotal(current.items) : 0;
     if (pending) {
       const status = {pending: "در انتظار پاسخ مشتری", accepted: "تأیید مشتری ثبت شد", rejected: "مشتری اصلاحیه را رد کرد"}[pending.status];
       panel.append(element("p", "نسخهٔ " + pending.version.toLocaleString("fa-IR") + " · " + status));
-      panel.append(element("p", "مبلغ قبلی " + money(pending.previous_total) + " · مبلغ پیشنهادی " + money(pending.total)));
-      panel.append(element("p", "تغییر مبلغ فاکتور: " + money(pending.difference)));
-      panel.append(element("p", "فاکتور " + pending.invoice + " · ارسال " + pending.shipping + (pending.address ? " · " + pending.address : "")));
       panel.append(element("p", pending.reason));
-      const lines = element("ul");
-      for (const row of pending.items) {
-        lines.append(element("li", row.product + " · " + purchaseTypes[row.type] + " · " + row.quantity.toLocaleString("fa-IR") +
-          " عدد × " + money(row.unit)));
+      if (!inline) {
+        panel.append(element("p", "مبلغ قبلی " + money(pending.previous_total) + " · مبلغ پیشنهادی " + money(pending.total)));
+        panel.append(element("p", "فاکتور " + pending.invoice + " · ارسال " + pending.shipping + (pending.address ? " · " + pending.address : "")));
+        const lines = element("ul");
+        for (const row of pending.items) {
+          lines.append(element("li", row.product + " · " + purchaseTypes[row.type] + " · " + row.quantity.toLocaleString("fa-IR") +
+            " عدد × " + money(row.unit)));
+        }
+        panel.append(lines);
       }
-      panel.append(lines);
       const subtotal = amendmentSubtotal(pending.items);
       if (subtotal !== pending.total) {
         const adjustment = pending.adjustment ?? originalAdjustment;
@@ -330,7 +358,7 @@
         [key, field(fields, label + " (تومان)", configured[key], true)]);
       authorization.append(element("p", "مبالغ تأییدشده فقط برای اصلاحیهٔ همین سفارش قابل استفاده‌اند."));
       authorization.append(button("ثبت مجوز ترکیب چک و اعتبار", safe(message, async () => {
-        const settlement = Object.fromEntries(editable.map(([key, input]) => [key, enteredAmount(input, 0)]));
+        const settlement = Object.fromEntries(editable.map(([key, input]) => [key, submittedAmount(input, 0)]));
         const response = await send("approve_amendment_mixed_terms", {
           basis: data.amendment_basis, settlement: {...settlement, wallet_amount: 0},
         });
@@ -350,7 +378,6 @@
     const original = ["pending", "accepted"].includes(pending?.status) ? pending : current;
     const terms = data.amendment_mixed_terms;
     const settlement = terms ?? original.settlement;
-    const inline = requests.classList.contains?.("gp-preorder-edit");
     const rows = inline ? orderComparisonTable(editor) : group(editor, "gp-amendment-items");
     const preview = group(editor, "gp-amendment-invoice");
     preview.append(element("h4", "پیش‌نمایش فاکتور پیشنهادی"));
@@ -405,16 +432,10 @@
       });
       updateSummary();
       const read = () => {
-        try {
-          if (!product.value || !type.value) throw new Error("مدل دستگاه و نوع خرید را مشخص کنید.");
-          return {product: product.value, quantity: enteredAmount(quantity), unit: enteredAmount(unit, 0),
-            type: type.value, original_index: originalIndex,
-            switch: product.value === before?.product ? before.switch : ""};
-        } catch (error) {
-          if (!inline) item.open = true;
-          (inline ? product : summary).focus();
-          throw error;
-        }
+        const model = requiredValue(product, "مدل دستگاه را انتخاب کنید.");
+        return {product: model, quantity: submittedAmount(quantity, 1, "تعداد معتبر وارد کنید."),
+          unit: submittedAmount(unit, 0), type: requiredValue(type, "نوع خرید را انتخاب کنید."),
+          original_index: originalIndex, switch: model === before?.product ? before.switch : ""};
       };
       items.set(item, {read, product, quantity, unit});
       const remove = button("حذف قلم", () => {
@@ -510,14 +531,18 @@
     saveStatus.setAttribute("role", "status");
     editor.append(button("ارسال اصلاحیه به اپ مشتری", safe(saveStatus, async () => {
       saveStatus.textContent = "";
+      const invoiceItems = Array.from(items.values(), item => item.read());
+      if (!invoiceItems.length) throw new Error("حداقل یک قلم اضافه کنید.");
+      const invoiceType = requiredValue(invoice, "نوع فاکتور را انتخاب کنید.");
+      if (current.shipping) requiredValue(shipping, "روش ارسال را وارد کنید.");
+      requiredValue(note, "توضیح اصلاحیه را وارد کنید.");
       const invoiceAmounts = updateInvoice();
-      if (!invoiceAmounts) throw new Error(invoiceTotal.textContent);
+      if (!invoiceAmounts) invalidField(adjustment, invoiceTotal.textContent);
       const proposal = {
-        invoice: invoice.value, shipping: shipping.value, address: address.value, ...invoiceAmounts,
-        settlement: Object.fromEntries(parts.map(([key, input]) => [key, enteredAmount(input, 0)])),
-        items: Array.from(items.values(), item => item.read()),
+        invoice: invoiceType, shipping: shipping.value, address: address.value, ...invoiceAmounts,
+        settlement: Object.fromEntries(parts.map(([key, input]) => [key, submittedAmount(input, 0)])),
+        items: invoiceItems,
       };
-      if (!note.value.trim() || !proposal.items.length) throw new Error("اقلام و توضیح اصلاحیه را وارد کنید.");
       if (Object.values(proposal.settlement).reduce((sum, amount) => sum + amount, 0) !== proposal.total) {
         termsEditor.open = true;
         throw new Error("مبالغ تسویه را با مبلغ نهایی پیشنهادی برابر کنید.");
@@ -581,6 +606,7 @@
     function safe(target, action) {
       return async () => {
         try { await action(); } catch (error) {
+          if (error.inline) return;
           target.textContent = error.message;
           if (target === status && paymentStatus?.textContent) paymentStatus.textContent = error.message;
         }
@@ -762,15 +788,16 @@
         const formStatus = element("p");
         formStatus.setAttribute("role", "status");
         form.append(formStatus);
-        const getAmounts = () => Object.fromEntries(amounts.map(([part, input]) => [part, enteredAmount(input, 0)]));
+        const getAmounts = (submit = false) => Object.fromEntries(amounts.map(([part, input]) =>
+          [part, submit ? submittedAmount(input, 0) : enteredAmount(input, 0)]));
         const needApproval = terms => terms.check_amount > 0 && terms.credit_amount > 0 &&
           !Object.keys(settlementParts).every(part => terms[part] === approvedTerms?.[part]);
         const label = agentReview ? "ارسال شرایط به مشتری" : "بازگشت به مشتری";
         if (has("sales")) {
           actions.append(button(label, safe(formStatus, async () => {
-            const payload = {request_id: key, note: reason.value};
+            const payload = {request_id: key, note: requiredValue(reason, "دلیل اصلاح سفارش را وارد کنید.")};
             if (agentReview) {
-              payload.settlement_amounts = getAmounts();
+              payload.settlement_amounts = getAmounts(true);
               if (needApproval(payload.settlement_amounts)) {
                 throw new Error("برای ترکیب چک و اعتبار، ابتدا مجوز مالی همین مبالغ را ثبت کنید.");
               }
@@ -791,7 +818,7 @@
         if (agentReview && has("finance")) {
           let basis = data.amendment_basis;
           const approval = button("ثبت مجوز چک و اعتبار", safe(formStatus, async () => {
-            const result = await send("approve_amendment_mixed_terms", {basis, settlement: getAmounts()});
+            const result = await send("approve_amendment_mixed_terms", {basis, settlement: getAmounts(true)});
             basis = result.amendment_basis;
             approvedTerms = result.amendment_mixed_terms;
             formStatus.textContent = "مجوز مالی این مبالغ ثبت شد.";
@@ -893,7 +920,7 @@
             const note = field(fields, "توضیحات تسویه");
             const key = requestId();
             group(manual, "gp-followup-actions").append(button("ثبت تسویه", safe(creditStatus, () =>
-              update("manual", {request_id: key, amount: enteredAmount(amount), note: note.value}))));
+              update("manual", {request_id: key, amount: submittedAmount(amount, 1), note: note.value}))));
           }
         }
         if (!content.children.length) content.append(element("p", "هنوز فیشی برای این سفارش ثبت نشده است."));
