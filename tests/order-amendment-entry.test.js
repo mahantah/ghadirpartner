@@ -24,26 +24,26 @@ test("the staff Edit button routes app purchases to amendments and keeps manual 
   assert.deepEqual(calls, [["legacy", 1], ["details", 2, "requests"], ["details", 3, "requests"]]);
 });
 
-test("the requests tab offers the appropriate agent action without moving payment documents", async () => {
-  class Element {
-    constructor(tag) {
-      this.tag = tag;
-      this.children = [];
-      this.dataset = {};
-      this.classList = {add() {}};
-      this.textContent = "";
-    }
-
-    append(...children) { this.children.push(...children); }
-    prepend(...children) { this.children.unshift(...children); }
-    replaceChildren(...children) { this.children = children; }
-    setAttribute() {}
-    addEventListener(type, handler) { this[type] = handler; }
-    contains(node) { return this === node || this.children.some(child => child.contains(node)); }
-    find(predicate) { return predicate(this) ? this : this.children.map(child => child.find(predicate)).find(Boolean); }
-    querySelector(selector) { return this.find(child => child.tag === selector) ?? null; }
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.dataset = {};
+    this.classList = {add() {}};
+    this.textContent = "";
   }
 
+  append(...children) { this.children.push(...children); }
+  prepend(...children) { this.children.unshift(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute() {}
+  addEventListener(type, handler) { this[type] = handler; }
+  contains(node) { return this === node || this.children.some(child => child.contains(node)); }
+  find(predicate) { return predicate(this) ? this : this.children.map(child => child.find(predicate)).find(Boolean); }
+  querySelector(selector) { return this.find(child => child.tag === selector) ?? null; }
+}
+
+test("the requests tab offers the appropriate agent action without moving payment documents", async () => {
   for (const [finance, pending] of [[true, true], [false, true], [false, false]]) {
     const root = new Element("main");
     const overview = new Element('[data-od2-panel="overview"]');
@@ -75,5 +75,29 @@ test("the requests tab offers the appropriate agent action without moving paymen
       const message = finance ? "۳۰۰ تومان از واریز سفارش هنوز تأیید نشده است." : "امور مالی باید واریز سفارش را بررسی و تأیید کند.";
       assert(requests.find(node => node.textContent === message));
     }
+  }
+});
+
+test("only admins can open the existing cancellation flow from a pending order", async () => {
+  for (const admin of [false, true]) {
+    const calls = [];
+    const root = new Element("main");
+    root.classList.contains = name => name === "gp-preorder-detail";
+    const overview = new Element('[data-od2-panel="overview"]');
+    const requests = new Element('[data-od2-panel="requests"]');
+    const decisions = new Element(".gp-preorder-decisions");
+    root.append(overview, requests, decisions);
+    const window = {adminCancelOrder: async id => { calls.push(id); }};
+    vm.runInNewContext(source, {
+      window,
+      has: role => role === "sales" || (role === "admin" && admin),
+      document: {getElementById: () => null, createElement: tag => new Element(tag)},
+      fetch: async () => ({ok: true, text: async () => "{}"}),
+    });
+    await window.gpOrderFollowup.mount(root, "42", "requests");
+    const cancel = decisions.find(node => node.tag === "button" && node.textContent === "لغو سفارش");
+    assert.equal(Boolean(cancel), admin);
+    if (cancel) await cancel.click();
+    assert.deepEqual(calls, admin ? [42] : []);
   }
 });
