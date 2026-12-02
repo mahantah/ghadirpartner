@@ -690,6 +690,14 @@
         if (typeof toast === "function") toast("سفارش تأیید شد و به سفارش‌ها منتقل شد.");
       };
       const decisions = inline ? root.querySelector(".gp-preorder-decisions") : null;
+      if (decisions && has("admin") && typeof window.adminCancelOrder === "function") {
+        const cancel = button("لغو سفارش", safe(status, async () => {
+          await window.adminCancelOrder(Number(id));
+          renderPreorders();
+        }));
+        cancel.className = "danger";
+        decisions.append(cancel);
+      }
       const approveButton = (target, label) => {
         const control = button(inline ? "تأیید سفارش" : label, safe(status, approve));
         if (decisions) {
