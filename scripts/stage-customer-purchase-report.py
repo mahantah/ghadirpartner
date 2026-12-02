@@ -203,6 +203,7 @@ class CustomerPurchaseReportStage:
     credit_library = "lib/customer-credit.php"
     followup_bridge = "production-order-details-bridge-v1.js"
     followup_asset = "order-followup.js"
+    order_return_asset = "order-return-exchange-v2.js"
     native_proof_router = "partners/native-r54.php"
     order_flow_library = "lib/native-order-flow.php"
     _sales_entry = """nav.querySelector('[data-tab="salesReports"]'),"""
@@ -316,6 +317,7 @@ class CustomerPurchaseReportStage:
         "lib/order-followup-route.php",
         "config/order-followup.yaml",
         "assets/order-followup.js",
+        "assets/" + order_return_asset,
         "assets/order-shipping-receipts.js",
         "assets/order-shipping-receipts.css",
         "config/order-shipping-receipts.yaml",
@@ -1067,6 +1069,12 @@ class CustomerPurchaseReportStage:
         shipping_script = '<script defer src="/assets/order-shipping-receipts.js?v=1"></script>'
         if shipping_script not in app:
             app = self._insert(app, script, shipping_script + "\n" + script)
+        return_src = f'src="/assets/{self.order_return_asset}?v='
+        if return_src + '1' in app:
+            app = self._insert(app, return_src + '1', return_src + '2')
+        elif return_src + '2' not in app:
+            return_script = f'<script defer {return_src}2"></script>'
+            app = self._insert(app, script, return_script + "\n" + script)
         alerts = """<button class="gp-order-alerts" type="button" id="gpOrderAlerts" aria-haspopup="dialog" aria-label="اعلان‌های سفارش" title="اعلان‌های سفارش" hidden>
   <span aria-hidden="true">🔔</span><span class="gp-order-alert-badge" id="gpOrderAlertsCount" hidden></span>
 </button>

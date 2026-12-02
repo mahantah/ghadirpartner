@@ -22,6 +22,81 @@ function whName(id){
  if(typeof warehouseName==='function')return warehouseName(id);
  return +id===2?'انبار خرده تهرانپارس':(+id===1?'انبار عمده':'—');
 }
+class OrderReturnForm{
+ /** Read current serial ownership from the order endpoint before showing return choices. */
+ constructor(request){this.request=request;}
+
+ /** Allow warehouse staff to return devices from dispatched orders. */
+ canOpen(o){return o&&has('prep')&&['ارسال شد','تحویل شد'].includes(o.status);}
+
+ /** Open the return form with serials currently outside the warehouse on this order. */
+ async open(id){
+  const o=order(id);
+  if(!this.canOpen(o))return;
+  try{
+   const data=await this.request('/api/order/serial-meta?id='+encodeURIComponent(id));
+   const rows=new Map();
+   for(const row of data.rows||[]){
+    const serial=String(row.serial||'').trim();
+    if(serial&&!row.missing_inventory&&Number(row.id)>0&&Number(row.order_id)===id&&Number(row.warehouse_id)===0){
+     rows.set(serial.toUpperCase(),{serial,product:row.product||''});
+    }
+   }
+   if(!rows.size){toast('سریال قابل مرجوعی برای این سفارش پیدا نشد');return;}
+   modal('<form id="gpOrderReturnForm" class="gp-exchange-modal" dir="rtl">'
+    +'<h3>ثبت مرجوعی سفارش '+esc(o.number)+'</h3>'
+    +'<label>انبار مقصد<select name="warehouse" required><option value="">انتخاب انبار</option>'
+    +[1,2].map(wid=>'<option value="'+wid+'">'+esc(whName(wid))+'</option>').join('')+'</select></label>'
+    +'<label>علت مرجوعی<textarea name="reason" required></textarea></label>'
+    +'<fieldset class="gp-exchange-section"><legend>سریال‌های قابل مرجوعی</legend><div class="gp-exchange-serial-grid">'
+    +[...rows.values()].map(row=>'<label class="gp-exchange-serial-item"><input type="checkbox" name="serial" value="'+esc(row.serial)+'">'
+    +'<span class="code">'+esc(row.serial)+'</span><span>'+esc(row.product)+'</span></label>').join('')+'</div></fieldset>'
+    +'<p role="alert" class="gp-field-error" hidden></p>'
+    +'<div class="gp-exchange-toolbar"><button type="submit" class="danger">ثبت مرجوعی</button>'
+    +'<button type="button" class="ghost" data-close-return>انصراف</button></div></form>');
+   const form=document.getElementById('gpOrderReturnForm');
+   form.querySelector('[data-close-return]').addEventListener('click',()=>closeModal());
+   form.addEventListener('submit',event=>{
+    event.preventDefault();
+    return this.submit(form,id);
+   });
+  }catch(error){toast(error.message||String(error));}
+ }
+
+ /** Keep the selection open when the return is rejected and refresh after a successful write. */
+ async submit(form,id){
+  const button=form.querySelector('button[type="submit"]');
+  if(button.disabled)return;
+  const error=form.querySelector('[role="alert"]');
+  const fields=new FormData(form);
+  const serials=fields.getAll('serial');
+  const reason=String(fields.get('reason')||'').trim();
+  const warehouse_id=Number(fields.get('warehouse'));
+  error.hidden=true;
+  if(!serials.length||!reason||![1,2].includes(warehouse_id)){
+   error.textContent='انبار مقصد، علت مرجوعی و حداقل یک سریال را وارد کنید.';
+   error.hidden=false;
+   return;
+  }
+  if(!confirm(serials.length.toLocaleString('fa-IR')+' دستگاه به '+whName(warehouse_id)+' مرجوع شود؟'))return;
+  button.disabled=true;
+  try{
+   await this.request('/api/order/return',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id,warehouse_id,reason,serials})});
+  }catch(failure){
+   error.textContent=failure.message||String(failure);
+   error.hidden=false;
+   button.disabled=false;
+   return;
+  }
+  if(form.isConnected)closeModal();
+  toast('مرجوعی و ورود به انبار ثبت شد');
+  try{
+   await refresh();
+   if(typeof loadWarehouseLedger==='function')await loadWarehouseLedger();
+  }catch(failure){toast('مرجوعی ثبت شد. برای دیدن آخرین اطلاعات صفحه را تازه‌سازی کنید.');}
+ }
+}
 function isFreeRow(iv,product){
  return String(iv.product||'')===product&&+iv.warehouse_id>0&&!iv.order_id;
 }
@@ -118,9 +193,22 @@ window.submitOrderExchange=async function(id){
  }catch(e){alert(e.message||e)}
 };
 const previous=window.toggleOrderMenu;
+const returnForm=new OrderReturnForm((...args)=>req(...args));
 if(typeof previous==='function')window.toggleOrderMenu=function(ev,id){
  previous(ev,id);
  const o=order(id),menu=[...document.querySelectorAll('.order-menu.open')].slice(-1)[0];
+ if(menu&&returnForm.canOpen(o)&&!menu.querySelector('[data-gp-order-return], [onclick*="openOrderReturn("]')){
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='danger-menu';
+  button.setAttribute('data-gp-order-return','');
+  button.textContent='ثبت مرجوعی';
+  button.addEventListener('click',()=>{
+   closeOrderMenus();
+   return returnForm.open(Number(id));
+  });
+  menu.append(button);
+ }
  if(o&&menu&&has('prep')&&Object.keys(pendingMap(o)).length){
   menu.insertAdjacentHTML('beforeend','<div class="order-menu-sep"></div><button type="button" onclick="closeOrderMenus();openOrderExchange('+Number(id)+')">↔ تعویض دستگاه مرجوعی</button>');
  }
