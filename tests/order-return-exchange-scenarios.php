@@ -1,4 +1,3 @@
-#!/usr/bin/env php
 <?php
 declare(strict_types=1);
 /**
@@ -35,7 +34,7 @@ function idx(array $a, $id): int {
     }
     return -1;
 }
-function fail($m, $c = 400): never {
+function fail($m, $c = 400): void {
     throw new RuntimeException((string)$m, (int)$c);
 }
 function now(): string {
