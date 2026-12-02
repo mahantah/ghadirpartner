@@ -203,7 +203,8 @@ class CustomerPurchaseReportStage:
     credit_library = "lib/customer-credit.php"
     followup_bridge = "production-order-details-bridge-v1.js"
     followup_asset = "order-followup.js"
-    order_return_asset = "order-return-exchange-v2.js"
+    order_return_asset = "order-return-exchange-v3.js"
+    warehouse_operations_assets = ("warehouse-operations.css", "warehouse-operations.js")
     native_proof_router = "partners/native-r54.php"
     order_flow_library = "lib/native-order-flow.php"
     _sales_entry = """nav.querySelector('[data-tab="salesReports"]'),"""
@@ -318,6 +319,11 @@ class CustomerPurchaseReportStage:
         "config/order-followup.yaml",
         "assets/order-followup.js",
         "assets/" + order_return_asset,
+        "assets/warehouse-operations.css",
+        "assets/warehouse-operations.js",
+        "lib/warehouse-operations.php",
+        "lib/warehouse-operations-route.php",
+        "lib/order-return-exchange.php",
         "assets/order-shipping-receipts.js",
         "assets/order-shipping-receipts.css",
         "config/order-shipping-receipts.yaml",
@@ -1044,6 +1050,11 @@ class CustomerPurchaseReportStage:
         index = self._insert(
             index, loader, "require __DIR__.'/lib/order-followup-route.php';\n" + loader
         )
+        followup_route = "require __DIR__.'/lib/order-followup-route.php';"
+        index = self._insert(
+            index, followup_route,
+            "require __DIR__.'/lib/warehouse-operations-route.php';\n" + followup_route,
+        )
         # Refuse to replace a credit implementation changed independently on the host.
         credit = Path(self.credit_library)
         live = (source / credit).read_bytes()
@@ -1069,12 +1080,16 @@ class CustomerPurchaseReportStage:
         shipping_script = '<script defer src="/assets/order-shipping-receipts.js?v=1"></script>'
         if shipping_script not in app:
             app = self._insert(app, script, shipping_script + "\n" + script)
-        return_src = f'src="/assets/{self.order_return_asset}?v='
-        if return_src + '1' in app:
-            app = self._insert(app, return_src + '1', return_src + '2')
-        elif return_src + '2' not in app:
-            return_script = f'<script defer {return_src}2"></script>'
-            app = self._insert(app, script, return_script + "\n" + script)
+        return_script = f'<script defer src="/assets/{self.order_return_asset}?v=1"></script>'
+        if return_script not in app:
+            legacy = re.search(r'<script[^>]+src="/assets/order-return-exchange-v[12]\.js(?:\?[^"]*)?"[^>]*></script>', app)
+            if legacy:
+                app = self._insert(app, legacy.group(), return_script)
+            else:
+                app = self._insert(app, script, return_script + "\n" + script)
+        operations = ('<link rel="stylesheet" href="/assets/warehouse-operations.css?v=1">\n'
+                      '<script defer src="/assets/warehouse-operations.js?v=1"></script>')
+        app = self._insert(app, script, script + "\n" + operations)
         alerts = """<button class="gp-order-alerts" type="button" id="gpOrderAlerts" aria-haspopup="dialog" aria-label="اعلان‌های سفارش" title="اعلان‌های سفارش" hidden>
   <span aria-hidden="true">🔔</span><span class="gp-order-alert-badge" id="gpOrderAlertsCount" hidden></span>
 </button>
