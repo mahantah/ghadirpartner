@@ -84,6 +84,8 @@
     const sales = menu?.querySelector('[data-tab="salesReports"]');
     const page = document.getElementById("salesReports");
     if (!sales || !page) return;
+    const exitLink = document.querySelector('.topnav [data-tab="reports"]');
+    if (exitLink) sales.after(exitLink);
     const link = create("button");
     link.type = "button";
     link.dataset.tab = reportId;
@@ -122,10 +124,55 @@
     const reports = document.getElementById("gpPortalReportsMenu");
     const visibility = () => {
       link.classList.toggle("hidden", !allowed());
-      reports.hidden = !(legacy("salesReports") || allowed());
+      reports.hidden = !(legacy("salesReports") || legacy("reports") || allowed());
     };
     new MutationObserver(visibility).observe(app, {attributeFilter: ["class"]});
     visibility();
+  }
+
+  function groupExitReportDays() {
+    const body = document.getElementById("repBody");
+    if (!body) return;
+    const watch = () => observer.observe(body, {childList: true, subtree: true, attributes: true, attributeFilter: ["style"]});
+    const group = () => {
+      observer.disconnect();
+      for (const header of body.querySelectorAll(".gp-exit-day")) header.remove();
+      const days = new Map();
+      for (const row of body.rows) {
+        if (row.cells.length < 2) continue;
+        const day = row.cells[0].textContent.trim();
+        if (!days.has(day)) days.set(day, []);
+        days.get(day).push(row);
+      }
+      const content = document.createDocumentFragment();
+      for (const [day, rows] of days) {
+        const divider = create("tr");
+        divider.className = "gp-exit-day";
+        divider.hidden = rows.every(row => row.style.display === "none" || row.hidden);
+        const label = create("th", day);
+        label.colSpan = rows[0].cells.length;
+        divider.append(label);
+        content.append(divider, ...rows);
+      }
+      body.append(content);
+      watch();
+    };
+    const observer = new MutationObserver(changes => {
+      if (changes.some(change => !change.target.closest(".gp-exit-day"))) group();
+    });
+    group();
+  }
+
+  function deduplicateOrderReturns() {
+    const body = document.getElementById("orderDetailBody");
+    if (!body) return;
+    const reconcile = () => {
+      const buttons = [...body.querySelectorAll('button[data-return-action], button[data-gp-order-return], button[onclick*="openOrderReturn("]')];
+      const preferred = buttons.find(button => button.hasAttribute("data-gp-order-return")) ?? buttons[0];
+      for (const button of buttons) if (button !== preferred) button.remove();
+    };
+    new MutationObserver(reconcile).observe(body, {childList: true, subtree: true});
+    reconcile();
   }
 
   function installLiveWarehouse() {
@@ -144,13 +191,29 @@
     card.setAttribute("role", "status");
     grid.before(card);
     let highlighted;
+    let intersection;
+    let column = [];
+    let rowIndex = 0;
+    let columnIndex = 0;
     const inspect = cell => {
       const row = cell?.closest("tbody tr");
       if (!row || !grid.contains(row)) return;
       if (highlighted && highlighted !== row) highlighted.classList.remove("gp-live-row");
       highlighted = row;
       row.classList.add("gp-live-row");
-      const header = row.closest("table").tHead?.rows[0]?.cells[cell.cellIndex];
+      const table = row.closest("table");
+      rowIndex = row.sectionRowIndex;
+      columnIndex = cell.cellIndex;
+      const header = table.tHead?.rows[0]?.cells[columnIndex];
+      for (const previous of column) previous.classList.remove("gp-live-column");
+      column = [];
+      if (columnIndex) {
+        column = [...table.rows].map(item => item.cells[columnIndex]).filter(Boolean);
+        for (const entry of column) entry.classList.add("gp-live-column");
+      }
+      intersection?.classList.remove("gp-live-intersection");
+      intersection = cell;
+      intersection.classList.add("gp-live-intersection");
       card.hidden = false;
       card.textContent = [row.cells[0].textContent.trim(),
         cell.cellIndex ? "روز " + header?.textContent.trim() : "",
@@ -160,8 +223,6 @@
     grid.addEventListener("click", event => inspect(event.target.closest("td")));
     grid.tabIndex = 0;
     grid.setAttribute("aria-label", "جدول لایو انبار عمده. برای حرکت بین خانه‌ها از کلیدهای جهت استفاده کنید.");
-    let rowIndex = 0;
-    let columnIndex = 0;
     grid.addEventListener("keydown", event => {
       const direction = {ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, 1], ArrowRight: [0, -1]}[event.key];
       const rows = grid.querySelectorAll("tbody tr");
@@ -240,6 +301,8 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     installReceipts();
+    groupExitReportDays();
+    deduplicateOrderReturns();
     installLiveWarehouse();
     installModalLayout();
   });

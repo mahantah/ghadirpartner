@@ -27,8 +27,8 @@ function setup({allowed = true, status = "تحویل شد", legacy = false} = {}
   const menu = {
     append(control) { controls.push(control); },
     querySelector(selector) {
-      if (selector.startsWith("[onclick")) return legacy ? {remove() {}} : null;
-      return controls.find(control => control.attribute === selector.slice(1, -1)) || null;
+      if (selector.includes("[onclick")) return legacy ? {remove() {}} : null;
+      return controls.find(control => control.attributes.has(selector.slice(1, -1))) || null;
     },
     insertAdjacentHTML() {},
   };
@@ -44,7 +44,8 @@ function setup({allowed = true, status = "تحویل شد", legacy = false} = {}
     document: {
       querySelectorAll: () => [menu],
       createElement: () => ({
-        setAttribute(name) { this.attribute = name; },
+        attributes: new Set(),
+        setAttribute(name) { this.attributes.add(name); },
         addEventListener(type, handler) { this[type] = handler; },
       }),
       getElementById: () => form,
@@ -86,7 +87,9 @@ function setup({allowed = true, status = "تحویل شد", legacy = false} = {}
 }
 
 test("the return menu respects warehouse permission and shipment status and avoids duplicates", () => {
-  assert.equal(setup().controls.length, 2);
+  const page = setup();
+  assert.equal(page.controls.length, 2);
+  assert(page.controls[0].attributes.has("data-return-action"));
   assert.equal(setup({status: "ارسال شد"}).controls.length, 2);
   assert.equal(setup({status: "آماده ارسال"}).controls.length, 0);
   assert.equal(setup({allowed: false}).controls.length, 0);
