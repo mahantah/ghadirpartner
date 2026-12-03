@@ -1,0 +1,56 @@
+name: Verify live warehouse follow-ups
+on:
+  pull_request:
+    types: [opened]
+    branches: [main]
+    paths: ['.github/workflows/verify-live-warehouse-followups.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/verify-live-warehouse-followups'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: '4e2737de17d891c74c74eb49d116872c68e8778d'
+      - name: Confirm production release and published files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -u - <<'PY'
+          import json, os, time
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          api = 'https://api.github.com/repos/mahantah/ghadirpartner/actions/workflows/release-portal-phase-one.yml/runs?head_sha=4e2737de17d891c74c74eb49d116872c68e8778d&event=push'
+          for attempt in range(40):
+              headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'}
+              with urlopen(Request(api, headers=headers), timeout=15) as response:
+                  runs = json.load(response)['workflow_runs']
+              if runs:
+                  run = runs[0]
+                  print('RELEASE', run['id'], run['status'], run['conclusion'])
+                  if run['status'] == 'completed':
+                      if run['conclusion'] != 'success':
+                          raise SystemExit('Official production release did not succeed.')
+                      break
+              time.sleep(15)
+          else:
+              raise SystemExit('Official production release did not finish in time.')
+
+          site = 'https://ghadirpartner.ir'
+          with urlopen(site + '/app.html', timeout=20) as response:
+              app = response.read()
+          for name in ('warehouse-operations.css','warehouse-operations.js','order-return-exchange-v3.js'):
+              path = '/assets/' + name
+              versioned = path + '?v=2'
+              if versioned.encode() not in app:
+                  raise SystemExit('Production entry point does not load ' + versioned)
+              with urlopen(site + versioned, timeout=20) as response:
+                  if response.read() != Path(path.lstrip('/')).read_bytes():
+                      raise SystemExit('Production asset differs from the approved version: ' + name)
+              print('Verified', versioned)
+          PY
