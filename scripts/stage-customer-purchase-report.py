@@ -729,6 +729,20 @@ class CustomerPurchaseReportStage:
                 "$amount=$x['settlement_details']['cash_amount']??null;",
                 "$amount=$x['settlement_details']['cash_online_amount']??$x['settlement_details']['cash_amount']??null;",
             )
+            # Existing receipts must remain recoverable after the invoice policy changes.
+            anchor = "$onlineCheckout=null;"
+            router = self._insert(router, anchor, anchor + """
+    if($onlineCheckoutMode==='prepare' && ($x['invoice_type']??'')!=='رسمی')
+        fail('پرداخت آنلاین فقط برای فاکتور رسمی فعال است.',422);""")
+            sms = "    sms_status($customer,$order,'','order_created');"
+            router = self._insert(router, sms, """    if(function_exists('fastcgi_finish_request')){
+        register_shutdown_function(static function()use($customer,$order){
+            fastcgi_finish_request();
+            sms_status($customer,$order,'','order_created');
+        });
+        out($order);
+    }
+""" + sms)
             router = self.stage_agent_settlement_review(router)
         approval = (
             "$o['approved_total']=max(0,$total);"

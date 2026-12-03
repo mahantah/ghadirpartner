@@ -83,7 +83,7 @@ if (!$service->reconcile($id, 1, '', $now) || !$service->reconcile($id, 0, 'AB12
 echo "Iran Kish envelope, amount checks, ownership and wallet posting passed.\n";
 
 $order = [
-    'id' => 7, 'customer_id' => 1, 'estimated_total' => 500, 'status' => 'در انتظار تأیید سفارش',
+    'id' => 7, 'invoice_type' => 'رسمی', 'customer_id' => 1, 'estimated_total' => 500, 'status' => 'در انتظار تأیید سفارش',
     'requested_payment_method' => 'mixed', 'native_settlement' => ['check_amount' => 100, 'credit_amount' => 50],
 ];
 (new GpIranKishOrderPayment())->initialize($order, null, ['cash_online' => true, 'cash_amount' => 250], 0);
@@ -104,6 +104,14 @@ try {
 }
 if (!$invalidMixedCashRejected) throw new LogicException('The online share exceeded the submitted cash total.');
 $state['orders'][] = $order;
+$state['orders'][0]['invoice_type'] = 'غیررسمی';
+try {
+    $service->startOrder(1, 7, $now);
+    throw new LogicException('Informal order reached gateway.');
+} catch (DomainException $error) {
+    if ($error->getCode() !== 422) throw $error;
+}
+$state['orders'][0]['invoice_type'] = 'رسمی';
 $orderAttempt = $service->startOrder(1, 7, $now)['id'];
 if ($service->orderLaunch($orderAttempt)['token'] !== 'AB123' || $service->report(1)['balance'] !== 250
     || count($service->report(1)['payments']) !== 1 || $service->reconcile($orderAttempt, 2, '', $now)) {
