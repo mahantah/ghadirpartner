@@ -1080,16 +1080,20 @@ class CustomerPurchaseReportStage:
         shipping_script = '<script defer src="/assets/order-shipping-receipts.js?v=1"></script>'
         if shipping_script not in app:
             app = self._insert(app, script, shipping_script + "\n" + script)
-        return_script = f'<script defer src="/assets/{self.order_return_asset}?v=1"></script>'
+        return_script = f'<script defer src="/assets/{self.order_return_asset}?v=2"></script>'
         if return_script not in app:
-            legacy = re.search(r'<script[^>]+src="/assets/order-return-exchange-v[12]\.js(?:\?[^"]*)?"[^>]*></script>', app)
+            legacy = re.search(r'<script[^>]+src="/assets/order-return-exchange-v[123]\.js(?:\?[^"]*)?"[^>]*></script>', app)
             if legacy:
                 app = self._insert(app, legacy.group(), return_script)
             else:
                 app = self._insert(app, script, return_script + "\n" + script)
-        operations = ('<link rel="stylesheet" href="/assets/warehouse-operations.css?v=1">\n'
-                      '<script defer src="/assets/warehouse-operations.js?v=1"></script>')
-        app = self._insert(app, script, script + "\n" + operations)
+        old_operations = ('<link rel="stylesheet" href="/assets/warehouse-operations.css?v=1">\n'
+                          '<script defer src="/assets/warehouse-operations.js?v=1"></script>')
+        operations = old_operations.replace("?v=1", "?v=2")
+        if old_operations in app:
+            app = self._insert(app, old_operations, operations)
+        elif operations not in app:
+            app = self._insert(app, script, script + "\n" + operations)
         alerts = """<button class="gp-order-alerts" type="button" id="gpOrderAlerts" aria-haspopup="dialog" aria-label="اعلان‌های سفارش" title="اعلان‌های سفارش" hidden>
   <span aria-hidden="true">🔔</span><span class="gp-order-alert-badge" id="gpOrderAlertsCount" hidden></span>
 </button>

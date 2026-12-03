@@ -130,15 +130,18 @@ class OrderReturnForm{
 }
 const previous=window.toggleOrderMenu;
 const returnForm=new OrderReturnForm((...args)=>req(...args));
+window.openOrderReturn=id=>returnForm.open(Number(id));
 if(typeof previous==='function')window.toggleOrderMenu=function(ev,id){
  previous(ev,id);
  const o=order(id),menu=[...document.querySelectorAll('.order-menu.open')].slice(-1)[0];
  if(menu&&returnForm.canOpen(o)&&!menu.querySelector('[data-gp-order-return]')){
-  menu.querySelector('[onclick*="openOrderReturn("]')?.remove();
+  const legacy=menu.querySelector('[data-return-action], [onclick*="openOrderReturn("]');
+  if(legacy)legacy.remove();
   const button=document.createElement('button');
   button.type='button';
   button.className='danger-menu';
   button.setAttribute('data-gp-order-return','');
+  button.setAttribute('data-return-action','1');
   button.textContent='ثبت مرجوعی';
   button.addEventListener('click',()=>{
    closeOrderMenus();

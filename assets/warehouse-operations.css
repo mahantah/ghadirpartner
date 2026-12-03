@@ -6,6 +6,28 @@
   background: #fff1df !important;
   box-shadow: inset 0 1px #e8ba86, inset 0 -1px #e8ba86;
 }
+#warehouseDaily :is(.warehouse-ledger-table, .warehouse-ledger) .gp-live-column {
+  background: #e2edf9 !important;
+  box-shadow: inset 1px 0 #91afd0, inset -1px 0 #91afd0;
+}
+#warehouseDaily :is(.warehouse-ledger-table, .warehouse-ledger) thead .gp-live-column {
+  background: #cedff2 !important;
+  color: #102a43;
+}
+#warehouseDaily :is(.warehouse-ledger-table, .warehouse-ledger) tbody .gp-live-row > .gp-live-intersection {
+  background: #ffd5a8 !important;
+  box-shadow: inset 0 0 0 2px #bc6013;
+  color: #102a43;
+}
+#repBody .gp-exit-day[hidden] { display: none !important; }
+#repBody .gp-exit-day th {
+  position: static;
+  padding: .65rem 1rem;
+  background: #e7eff8;
+  color: #102a43;
+  border-block-start: 2px solid #b1c7df;
+  text-align: start;
+}
 #warehouseDaily .gp-live-cell {
   margin-block: .7rem;
   padding: .8rem 1rem;
