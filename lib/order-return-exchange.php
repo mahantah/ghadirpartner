@@ -54,6 +54,7 @@ function ghadir_order_unreplaced_returned_serials(array $order, string $product)
     $replaced = ghadir_order_replaced_returned_serials($order, $product);
     $out = [];
     foreach ($order['returns'] ?? [] as $ret) {
+        if (($ret['operation'] ?? '') === 'return_only') continue;
         foreach ($ret['serials'] ?? [] as $sn) {
             $key = strtoupper((string)$sn);
             if (($map[$key] ?? '') !== $product || !empty($replaced[$key])) {
@@ -69,6 +70,7 @@ function ghadir_order_exchange_pending_by_product(array $order): array {
     $map = ghadir_order_serial_product_map($order);
     $counts = [];
     foreach ($order['returns'] ?? [] as $ret) {
+        if (($ret['operation'] ?? '') === 'return_only') continue;
         foreach ($ret['serials'] ?? [] as $sn) {
             $key = strtoupper((string)$sn);
             $p = $map[$key] ?? '';
@@ -103,7 +105,7 @@ function ghadir_order_returned_serials_for_product(array $order, string $product
  * @param array<string,mixed> $u
  * @return array<string,mixed>
  */
-function ghadir_order_return_exchange(array &$s, array $x, array $u): array {
+function ghadir_order_return_exchange(array &$s, array $x, array $u, ?array $returnBatch = null): array {
     ghadir_warehouse_prepare_state($s);
     $oi = idx($s['orders'], $x['id'] ?? 0);
     if ($oi < 0) {
@@ -151,7 +153,7 @@ function ghadir_order_return_exchange(array &$s, array $x, array $u): array {
 
     $pending = ghadir_order_exchange_pending_by_product($o);
     $eligible = (int)($pending[$product] ?? 0);
-    if ($eligible < count($serials)) {
+    if ($returnBatch === null && $eligible < count($serials)) {
         fail('تعداد جایگزین بیش از مرجوعی تعویض‌نشده است');
     }
 
@@ -235,7 +237,7 @@ function ghadir_order_return_exchange(array &$s, array $x, array $u): array {
         }
     }
     $returnedForProduct = ghadir_order_unreplaced_returned_serials($o, $product);
-    $replaceBatch = array_slice($returnedForProduct, 0, count($serials));
+    $replaceBatch = $returnBatch ?? array_slice($returnedForProduct, 0, count($serials));
     if (count($replaceBatch) < count($serials)) {
         fail('سریال مرجوعی برای جایگزینی پیدا نشد');
     }
@@ -337,6 +339,7 @@ function ghadir_order_backfill_exchange_replaced(array &$order): int {
         }
         $batch = [];
         foreach ($order['returns'] ?? [] as $ret) {
+        if (($ret['operation'] ?? '') === 'return_only') continue;
             foreach ($ret['serials'] ?? [] as $sn) {
                 $key = strtoupper((string)$sn);
                 if (($map[$key] ?? '') !== $product || !empty($used[$key])) {

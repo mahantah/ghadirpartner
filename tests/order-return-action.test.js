@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const source = fs.readFileSync(path.join(__dirname, "../assets/order-return-exchange-v2.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "../assets/order-return-exchange-v3.js"), "utf8");
 
 function setup({allowed = true, status = "تحویل شد", legacy = false} = {}) {
   const calls = [];
@@ -13,17 +13,23 @@ function setup({allowed = true, status = "تحویل شد", legacy = false} = {}
   const error = {};
   const button = {};
   const cancel = {addEventListener() {}};
+  const replacement = {addEventListener() {}};
   const form = {
     isConnected: true,
-    values: {warehouse: "2", reason: "  درخواست مشتری ", serial: ["SENT"]},
+    values: {replacement: "NEW", reason: "  درخواست مشتری ", serial: ["SENT"]},
     addEventListener(type, handler) { this[type] = handler; },
+    setAttribute() {},
+    removeAttribute() {},
     querySelector(selector) {
-      return {"[data-close-return]": cancel, '[role="alert"]': error, 'button[type="submit"]': button}[selector];
+      return {"[data-close-return]": cancel, '[name="replacement"]': replacement, '[role="alert"]': error, 'button[type="submit"]': button}[selector];
     },
   };
   const menu = {
     append(control) { controls.push(control); },
-    querySelector() { return legacy || controls[0] || null; },
+    querySelector(selector) {
+      if (selector.startsWith("[onclick")) return legacy ? {remove() {}} : null;
+      return controls.find(control => control.attribute === selector.slice(1, -1)) || null;
+    },
     insertAdjacentHTML() {},
   };
   let html = "";
@@ -38,7 +44,7 @@ function setup({allowed = true, status = "تحویل شد", legacy = false} = {}
     document: {
       querySelectorAll: () => [menu],
       createElement: () => ({
-        setAttribute() {},
+        setAttribute(name) { this.attribute = name; },
         addEventListener(type, handler) { this[type] = handler; },
       }),
       getElementById: () => form,
@@ -62,7 +68,7 @@ function setup({allowed = true, status = "تحویل شد", legacy = false} = {}
     closeOrderMenus() {},
     closeModal: () => { closed += 1; },
     refresh: async () => { refreshed += 1; },
-    confirm: () => true,
+    crypto: {randomUUID: () => "required-stable-test-key"},
     toast: message => notifications.push(message),
     FormData: class {
       constructor(currentForm) { this.values = currentForm.values; }
@@ -80,11 +86,11 @@ function setup({allowed = true, status = "تحویل شد", legacy = false} = {}
 }
 
 test("the return menu respects warehouse permission and shipment status and avoids duplicates", () => {
-  assert.equal(setup().controls.length, 1);
-  assert.equal(setup({status: "ارسال شد"}).controls.length, 1);
+  assert.equal(setup().controls.length, 2);
+  assert.equal(setup({status: "ارسال شد"}).controls.length, 2);
   assert.equal(setup({status: "آماده ارسال"}).controls.length, 0);
   assert.equal(setup({allowed: false}).controls.length, 0);
-  assert.equal(setup({legacy: true}).controls.length, 0);
+  assert.equal(setup({legacy: true}).controls.length, 2);
 });
 
 test("only dispatched serials still linked to the order are available for return", async () => {
@@ -106,10 +112,22 @@ test("only dispatched serials still linked to the order are available for return
   assert.equal(page.closed(), 0);
   page.fail(null);
   await page.form.submit(event);
-  assert.deepEqual(page.calls.at(-1), ["/api/order/return", {
-    id: 42, warehouse_id: 2, reason: "درخواست مشتری", serials: ["SENT"],
+  assert.deepEqual(page.calls.at(-1), ["/api/order/wholesale-return", {
+    id: 42, request_id: "required-stable-test-key", reason: "درخواست مشتری", serials: ["SENT"],
   }]);
   assert.equal(page.closed(), 1);
   assert.equal(page.refreshed(), 1);
   assert.match(page.notifications.at(-1), /مرجوعی و ورود به انبار ثبت شد/);
+});
+
+test("exchange is a separate submission with a returned serial and wholesale replacement", async () => {
+  const page = setup();
+  await page.controls[1].click();
+  assert.match(page.html(), /تعویض دستگاه/);
+  assert.match(page.html(), /type="radio" name="serial"/);
+  await page.form.submit({preventDefault() {}});
+  assert.deepEqual(page.calls.at(-1), ["/api/order/wholesale-exchange", {
+    id: 42, reason: "درخواست مشتری", serials: ["SENT"], request_id: "required-stable-test-key",
+    replacement: "NEW",
+  }]);
 });

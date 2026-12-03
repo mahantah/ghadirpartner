@@ -1,10 +1,10 @@
 name: Release portal phase one
 on:
   pull_request:
-    paths: ['.github/workflows/release-portal-phase-one.yml', 'scripts/release-portal-phase-one.py', 'scripts/stage-customer-purchase-report.py', 'assets/portal-phase-two*', 'assets/automation-animated-checkbox.css', 'assets/portal-wallet-report.js', 'lib/order-wallet.php', 'lib/credit-checkout.php', 'lib/customer-credit.php', 'lib/portal-wallet-report-route.php', 'lib/order-followup*.php', 'tests/portal-wallet-report.php', '**/irankish-wallet*', 'assets/order-shipping-receipts*', 'assets/order-return-exchange-v2.js', 'tests/order-return-action.test.js', 'lib/order-shipping-receipts*', 'config/order-shipping-receipts.yaml']
+    paths: ['.github/workflows/release-portal-phase-one.yml', 'scripts/release-portal-phase-one.py', 'scripts/stage-customer-purchase-report.py', 'assets/portal-phase-two*', 'assets/automation-animated-checkbox.css', 'assets/portal-wallet-report.js', 'lib/order-wallet.php', 'lib/credit-checkout.php', 'lib/customer-credit.php', 'lib/portal-wallet-report-route.php', 'lib/order-followup*.php', 'tests/portal-wallet-report.php', '**/irankish-wallet*', 'assets/order-shipping-receipts*', 'assets/order-return-exchange-v3.js', 'assets/warehouse-operations.*', 'lib/warehouse-operations*.php', 'lib/order-return-exchange.php', 'tests/warehouse-operations.php', 'tests/order-return-action.test.js', 'lib/order-shipping-receipts*', 'config/order-shipping-receipts.yaml']
   push:
     branches: [main]
-    paths: ['.github/workflows/release-portal-phase-one.yml', 'scripts/release-portal-phase-one.py', 'scripts/stage-customer-purchase-report.py', 'assets/portal-phase-two*', 'assets/automation-animated-checkbox.css', 'assets/portal-wallet-report.js', 'lib/order-wallet.php', 'lib/credit-checkout.php', 'lib/customer-credit.php', 'lib/portal-wallet-report-route.php', 'lib/order-followup*.php', 'tests/portal-wallet-report.php', '**/irankish-wallet*', 'assets/order-shipping-receipts*', 'assets/order-return-exchange-v2.js', 'tests/order-return-action.test.js', 'lib/order-shipping-receipts*', 'config/order-shipping-receipts.yaml']
+    paths: ['.github/workflows/release-portal-phase-one.yml', 'scripts/release-portal-phase-one.py', 'scripts/stage-customer-purchase-report.py', 'assets/portal-phase-two*', 'assets/automation-animated-checkbox.css', 'assets/portal-wallet-report.js', 'lib/order-wallet.php', 'lib/credit-checkout.php', 'lib/customer-credit.php', 'lib/portal-wallet-report-route.php', 'lib/order-followup*.php', 'tests/portal-wallet-report.php', '**/irankish-wallet*', 'assets/order-shipping-receipts*', 'assets/order-return-exchange-v3.js', 'assets/warehouse-operations.*', 'lib/warehouse-operations*.php', 'lib/order-return-exchange.php', 'tests/warehouse-operations.php', 'tests/order-return-action.test.js', 'lib/order-shipping-receipts*', 'config/order-shipping-receipts.yaml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,6 +42,7 @@ jobs:
           php tests/portal-activity.php
           php tests/order-proof-upload.php
           php tests/order-followup.php
+          php tests/warehouse-operations.php
           node --test tests/order-amendment-entry.test.js tests/order-return-action.test.js
           php -l lib/order-shipping-receipts-route.php
           php tests/order-shipping-receipts.php

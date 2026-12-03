@@ -1,4 +1,3 @@
-#!/usr/bin/env php
 <?php
 declare(strict_types=1);
 /**
@@ -35,7 +34,7 @@ function idx(array $a, $id): int {
     }
     return -1;
 }
-function fail($m, $c = 400): never {
+function fail($m, $c = 400): void {
     throw new RuntimeException((string)$m, (int)$c);
 }
 function now(): string {
@@ -149,7 +148,7 @@ try {
         ghadir_order_return_exchange($s, ['id' => 137, 'product' => 'MOREFUN - H9 PRO', 'serials' => ['P125000101', 'P125000102', 'P125000103', 'P125000104', 'P125000105']], $u);
         throw new RuntimeException('should reject 5th');
     } catch (RuntimeException $e) {
-        assert_true(str_contains($e->getMessage(), 'تعداد'), 'over quota message');
+        assert_true((strpos($e->getMessage(), 'تعداد') !== false), 'over quota message');
     }
     assert_true(count($s['orders'][0]['exchanges'] ?? []) === 0, 'no exchange saved on fail');
     $passed++;
@@ -165,7 +164,7 @@ try {
         ghadir_order_return_exchange($s, ['id' => 137, 'product' => 'MOREFUN - H9 PRO', 'serials' => ['P125000999']], $u);
         throw new RuntimeException('assigned serial should fail');
     } catch (RuntimeException $e) {
-        assert_true(str_contains($e->getMessage(), 'آزاد') || str_contains($e->getMessage(), 'هم‌مدل'), 'assigned serial blocked');
+        assert_true((strpos($e->getMessage(), 'آزاد') !== false) || (strpos($e->getMessage(), 'هم‌مدل') !== false), 'assigned serial blocked');
     }
     $passed++;
     echo "OK: reject assigned serial\n";
@@ -181,9 +180,9 @@ try {
         throw new RuntimeException('wrong model should fail');
     } catch (RuntimeException $e) {
         assert_true(
-            str_contains($e->getMessage(), 'هم‌مدل')
-            || str_contains($e->getMessage(), 'آزاد')
-            || str_contains($e->getMessage(), 'نامعتبر'),
+            (strpos($e->getMessage(), 'هم‌مدل') !== false)
+            || (strpos($e->getMessage(), 'آزاد') !== false)
+            || (strpos($e->getMessage(), 'نامعتبر') !== false),
             'wrong model blocked: ' . $e->getMessage()
         );
     }

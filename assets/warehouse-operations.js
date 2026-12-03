@@ -1,0 +1,246 @@
+(() => {
+  "use strict";
+  const reportId = "gpWarehouseReceipts";
+  const number = value => Number(value).toLocaleString("fa-IR");
+  const create = (tag, text) => {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    return node;
+  };
+
+  class WarehouseReceipts {
+    /** Use the authenticated automation client for the receipt summary and deferred serial lists. */
+    constructor(request, list, status) {
+      this.request = request;
+      this.list = list;
+      this.status = status;
+    }
+
+    /** Fetch the daily summary when the report opens. */
+    async load() {
+      if (this.loading) return;
+      this.loading = true;
+      this.list.setAttribute("aria-busy", "true");
+      this.status.textContent = "در حال دریافت رسیدها…";
+      try {
+        const {days} = await this.request("/api/warehouse/receipts");
+        const fragment = document.createDocumentFragment();
+        for (const {day, models} of days) {
+          const section = create("section");
+          section.className = "gp-receipt-day";
+          section.append(create("h3", jalaliDate(day + " 12:00:00") || day));
+          for (const model of models) section.append(this.model(day, model));
+          fragment.append(section);
+        }
+        this.list.replaceChildren(fragment);
+        this.status.textContent = days.length ? "" : "برای انبار عمده رسیدی ثبت نشده است.";
+      } catch (error) {
+        this.status.textContent = error.message;
+      } finally {
+        this.loading = false;
+        this.list.removeAttribute("aria-busy");
+      }
+    }
+
+    /** Load serials on expansion to keep the report summary small. */
+    model(day, {product, quantity}) {
+      const row = create("details");
+      const summary = create("summary");
+      summary.append(create("span", product), create("strong", number(quantity) + " دستگاه"));
+      const body = create("div");
+      row.append(summary, body);
+      let loaded = false;
+      let loading = false;
+      row.addEventListener("toggle", async () => {
+        if (!row.open || loaded || loading) return;
+        loading = true;
+        body.setAttribute("aria-busy", "true");
+        body.textContent = "در حال دریافت سریال‌ها…";
+        try {
+          const query = new URLSearchParams({day, model: product});
+          const {serials} = await this.request("/api/warehouse/receipts?" + query);
+          const list = create("ul");
+          list.className = "gp-receipt-serials";
+          for (const serial of serials) {
+            const item = create("li", serial);
+            item.dir = "ltr";
+            list.append(item);
+          }
+          body.replaceChildren(serials.length ? list : create("p", "سریالی برای این رسید ثبت نشده است."));
+          loaded = true;
+        } catch (error) {
+          body.textContent = error.message;
+        } finally {
+          loading = false;
+          body.removeAttribute("aria-busy");
+        }
+      });
+      return row;
+    }
+  }
+
+  function installReceipts() {
+    const menu = document.getElementById("gpReportsItems");
+    const sales = menu?.querySelector('[data-tab="salesReports"]');
+    const page = document.getElementById("salesReports");
+    if (!sales || !page) return;
+    const link = create("button");
+    link.type = "button";
+    link.dataset.tab = reportId;
+    const icon = sales.querySelector(".gp-menu-icon");
+    if (icon) link.append(icon.cloneNode(true));
+    link.append(create("span", "گزارش رسید انبار"));
+    sales.after(link);
+    const section = create("section");
+    section.id = reportId;
+    section.className = "tab hidden gp-receipt-report";
+    const header = create("header");
+    const reload = create("button", "به‌روزرسانی");
+    reload.type = "button";
+    reload.className = "btn2";
+    header.append(create("h2", "گزارش رسید انبار"), reload);
+    const status = create("p");
+    status.setAttribute("role", "status");
+    const list = create("div");
+    section.append(header, status, list);
+    page.after(section);
+
+    const legacy = window.canViewTab;
+    const allowed = () => has("admin") || has("prep") || has("sales") || has("finance");
+    window.canViewTab = function (tab) {
+      return tab === reportId ? allowed() : legacy.apply(this, arguments);
+    };
+    const report = new WarehouseReceipts(url => req(url), list, status);
+    reload.addEventListener("click", () => report.load());
+    link.addEventListener("click", () => {
+      if (!allowed()) return;
+      show(reportId);
+      if (typeof setSidebar === "function") setSidebar(false);
+      report.load();
+    });
+    const app = document.getElementById("app");
+    const reports = document.getElementById("gpPortalReportsMenu");
+    const visibility = () => {
+      link.classList.toggle("hidden", !allowed());
+      reports.hidden = !(legacy("salesReports") || allowed());
+    };
+    new MutationObserver(visibility).observe(app, {attributeFilter: ["class"]});
+    visibility();
+  }
+
+  function installLiveWarehouse() {
+    const section = document.getElementById("warehouseDaily");
+    const grid = document.getElementById("warehouseLedgerWrap");
+    if (!section || !grid) return;
+    const nav = document.querySelector('[data-tab="warehouseDaily"]');
+    const label = nav?.querySelector(".gp-menu-text") || nav;
+    if (label) label.textContent = "لایو انبار";
+    for (const title of section.querySelectorAll(".section-title h3, #warehousePrintTitle")) {
+      if (title.closest(".card") === grid.closest(".card") || title.id === "warehousePrintTitle") title.textContent = "لایو انبار";
+    }
+    const card = create("aside");
+    card.className = "gp-live-cell";
+    card.hidden = true;
+    card.setAttribute("role", "status");
+    grid.before(card);
+    let highlighted;
+    const inspect = cell => {
+      const row = cell?.closest("tbody tr");
+      if (!row || !grid.contains(row)) return;
+      if (highlighted && highlighted !== row) highlighted.classList.remove("gp-live-row");
+      highlighted = row;
+      row.classList.add("gp-live-row");
+      const header = row.closest("table").tHead?.rows[0]?.cells[cell.cellIndex];
+      card.hidden = false;
+      card.textContent = [row.cells[0].textContent.trim(),
+        cell.cellIndex ? "روز " + header?.textContent.trim() : "",
+        cell.cellIndex ? "موجودی: " + cell.textContent.trim() : ""].filter(Boolean).join(" · ");
+    };
+    grid.addEventListener("pointerover", event => inspect(event.target.closest("td")));
+    grid.addEventListener("click", event => inspect(event.target.closest("td")));
+    grid.tabIndex = 0;
+    grid.setAttribute("aria-label", "جدول لایو انبار عمده. برای حرکت بین خانه‌ها از کلیدهای جهت استفاده کنید.");
+    let rowIndex = 0;
+    let columnIndex = 0;
+    grid.addEventListener("keydown", event => {
+      const direction = {ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, 1], ArrowRight: [0, -1]}[event.key];
+      const rows = grid.querySelectorAll("tbody tr");
+      if (!direction || !rows.length) return;
+      event.preventDefault();
+      rowIndex = Math.max(0, Math.min(rows.length - 1, rowIndex + direction[0]));
+      columnIndex = Math.max(0, Math.min(rows[rowIndex].cells.length - 1, columnIndex + direction[1]));
+      const cell = rows[rowIndex].cells[columnIndex];
+      inspect(cell);
+      cell.scrollIntoView({block: "nearest", inline: "nearest"});
+    });
+  }
+
+  function installModalLayout() {
+    const body = document.getElementById("modalbody");
+    const shell = document.getElementById("modal");
+    if (!body || !shell) return;
+    const box = body.closest(".modalbox");
+    if (!box) return;
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.tabIndex = -1;
+    const update = () => {
+      const heading = body.querySelector("h2,h3");
+      if (heading) {
+        if (!heading.id) heading.id = "gpModalTitle";
+        box.setAttribute("aria-labelledby", heading.id);
+      } else {
+        box.removeAttribute("aria-labelledby");
+      }
+      if (!body.querySelector("#pst")) return;
+      for (const details of body.querySelectorAll("details")) {
+        const label = details.querySelector(":scope > summary")?.textContent.trim();
+        if (label?.includes("خارج از انبار")) details.remove();
+      }
+      for (const field of body.querySelectorAll('input[id^="sf_"], input[id^="imei_"], input[id^="scan_"], button[onclick^="importOrderSerials("], button[onclick^="scanSerial("]')) {
+        if (!body.contains(field)) continue;
+        const group = field.closest(".grid, .toolbar");
+        if (group && group.querySelector('button[onclick^="scanSerial("]') &&
+            !group.querySelector('button[onclick*="Warehouse"]')) {
+          const label = group.previousElementSibling;
+          if (label?.textContent.includes("خارج از مخزن")) label.remove();
+          group.remove();
+        } else field.remove();
+      }
+    };
+    new MutationObserver(update).observe(body, {childList: true});
+    let opener;
+    const focusable = () => [...box.querySelectorAll('button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]')]
+      .filter(node => node.getClientRects().length);
+    new MutationObserver(() => {
+      if (shell.classList.contains("hidden")) {
+        if (opener?.isConnected) opener.focus();
+        opener = null;
+      } else if (!opener) {
+        opener = document.activeElement;
+        if (!box.contains(opener)) box.focus();
+      }
+    }).observe(shell, {attributeFilter: ["class"]});
+    shell.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !body.querySelector('[aria-busy="true"]')) {
+        event.preventDefault();
+        closeModal();
+      }
+      if (event.key !== "Tab") return;
+      const controls = focusable();
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (document.activeElement === box || (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        event.preventDefault();
+        ((event.shiftKey ? last : first) || box).focus();
+      }
+    });
+    update();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    installReceipts();
+    installLiveWarehouse();
+    installModalLayout();
+  });
+})();
