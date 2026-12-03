@@ -1,0 +1,38 @@
+name: Publish approved warehouse operations
+on:
+  pull_request:
+    types: [opened]
+    branches: [main]
+    paths: ['.github/workflows/publish-approved-warehouse-operations.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ghadirpartner-production-web
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'work/publish-approved-warehouse-operations' && github.event.pull_request.base.sha == '39ffb70cf12fcfc5a92ea0a305b2b64ee0dda974'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 25
+    env:
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: '39ffb70cf12fcfc5a92ea0a305b2b64ee0dda974'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - name: Verify the approved revision
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '39ffb70cf12fcfc5a92ea0a305b2b64ee0dda974'
+          node --test tests/order-amendment-entry.test.js tests/order-return-action.test.js
+          php tests/warehouse-operations.php
+          python3 -u scripts/release-portal-phase-one.py inspect
+      - name: Apply and verify official release
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = '39ffb70cf12fcfc5a92ea0a305b2b64ee0dda974'
+          python3 -u scripts/release-portal-phase-one.py apply
