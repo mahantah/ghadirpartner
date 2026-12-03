@@ -322,6 +322,9 @@ class CustomerPurchaseReportStage:
         "assets/order-shipping-receipts.css",
         "config/order-shipping-receipts.yaml",
         "lib/order-shipping-receipts.php",
+        "lib/issued-invoices-route.php",
+        "lib/order-pricing-hours.php",
+        "config/order-pricing-hours.yaml",
         "lib/order-shipping-receipts-route.php",
         "assets/order-followup.css",
         "lib/order-proof-upload-route.php",
@@ -744,6 +747,20 @@ class CustomerPurchaseReportStage:
     }
 """ + sms)
             router = self.stage_agent_settlement_review(router)
+            anchor = "if($prior===null)(new GpCreditCheckout())->startAgentReview($o,$x['settlement_details']??[]);"
+            router = self._insert(router, anchor, """if($prior===null){
+                    require_once dirname(__DIR__).'/lib/order-pricing-hours.php';
+                    $pricingDate=GpOrderPricingHours::deferredDate(new DateTimeImmutable());
+                    if(isset($x['deferred_date']) && $x['deferred_date']!==$pricingDate)
+                        fail('زمان قیمت‌گذاری تغییر کرده است. سفارش را دوباره بررسی کنید.',409);
+                    if($pricingDate!==null && $onlineCheckoutMode!=='finalize'){
+                        if($onlineCheckoutMode==='prepare'||$walletAmount>0)
+                            fail('تسویه پس از اعلام قیمت روز بعد و تأیید شما امکان‌پذیر است.',409);
+                        $o['deferred_pricing_date']=$pricingDate;
+                        $o['agent_settlement_review']=['status'=>'staff_review','reason'=>'اعلام قیمت روز '.$pricingDate.' و تأیید مجدد عامل فروش'];
+                    }else (new GpCreditCheckout())->startAgentReview($o,$x['settlement_details']??[]);
+                }""")
+
         approval = (
             "$o['approved_total']=max(0,$total);"
             if partner
