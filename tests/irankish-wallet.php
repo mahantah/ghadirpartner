@@ -180,6 +180,7 @@ echo "Private host configuration, file permissions and environment precedence pa
 $checkout = new GpIranKishCheckout();
 $draft = $order;
 $draft['id'] = 8;
+$draft['items'] = [['product' => 'fixture', 'qty' => 1, 'unit_price' => 500]];
 $request = ['customer_id' => 1, 'notes' => 'fixture'];
 $fingerprint = $checkout->fingerprint($request, $draft, 0, 0);
 $prepaid = $service->startCheckout(1, 250, $fingerprint, $now)['checkout_id'];
