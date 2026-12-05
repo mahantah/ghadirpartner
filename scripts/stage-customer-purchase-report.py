@@ -1016,6 +1016,18 @@ class CustomerPurchaseReportStage:
     def stage_bijak_notes(self, index: str) -> str:
         """Attach notes after the existing print route has authorized and loaded the order."""
         route = "if($p==='/pdf/order-details')"
+        # Report route shape only. Never log production PHP or data.
+        routes = list(re.finditer(r"if\s*\(\s*\$p\s*===\s*['\"](/[^'\"]+)['\"]", index))
+        for position, match in enumerate(routes):
+            end = routes[position + 1].start() if position + 1 < len(routes) else len(index)
+            body = index[match.start():end]
+            if match.group(1) != '/pdf/order-details' and 'چاپ بیجک' not in body and 'dispatchSheet' not in body:
+                continue
+            sheets = re.findall(r"<([a-z]+)\s+[^>]*class=['\"](?:dispatchSheet|sheet)\b", body, re.I)
+            buffers = sorted(set(re.findall(r"\bob_(?:start|end_flush|end_clean|get_clean|flush)\b", body)))
+            keys = sorted(set(re.findall(r"\[['\"]([a-zA-Z0-9_]*(?:notes?|description|remark)[a-zA-Z0-9_]*)['\"]\]", body, re.I)))
+            exits = len(re.findall(r'\bexit\b', body))
+            print(f"Bijak template check {match.group(1)} sheets={sheets} buffers={buffers} note-fields={keys} print-label={'چاپ بیجک' in body} exits={exits}")
         start = index.index(route)
         order = re.search(r"\[\s*\$o\s*,[^;]+?\]\s*=\s*\$d\s*;", index[start:start + 2400])
         if order is None:
