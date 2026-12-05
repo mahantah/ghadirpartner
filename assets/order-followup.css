@@ -121,8 +121,48 @@
 .gp-followup-state { justify-self: start; border-radius: 1rem; padding: .18rem .55rem; font-size: .82rem; background: #fff0d9; color: #744200; }
 .gp-followup-state[data-state="approved"] { background: #e4f5ed; color: #145739; }
 .gp-followup-state[data-state="rejected"] { background: #fbe7e7; color: #8d2222; }
-.gp-followup-proof button { justify-self: start; }
-.gp-followup-proof-image { display: block; max-width: 100%; max-height: 24rem; object-fit: contain; }
+.gp-followup-proof-gallery { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .55rem; }
+.gp-followup-proof { justify-items: start; gap: .3rem; }
+.gp-followup-proof p { max-inline-size: 15rem; overflow-wrap: anywhere; }
+.gp-followup-proof button.gp-followup-proof-thumb {
+  display: grid;
+  place-items: center;
+  inline-size: 4.5rem;
+  block-size: 4.5rem;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: .18rem;
+  border: 1px solid #cad7e4;
+  border-radius: .55rem;
+  background: #f3f7fc;
+  color: #102a43;
+}
+.gp-followup-proof-thumb img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.gp-followup-actions .gp-followup-approve {
+  flex: 0 0 auto;
+  background: #e4f5ed;
+  border: 1px solid #95c7ac;
+  color: #145739;
+}
+.gp-followup-proof-dialog {
+  box-sizing: border-box;
+  max-inline-size: min(94vw, 72rem);
+  max-block-size: 92dvh;
+  padding: .65rem;
+  border: 1px solid #dce5ef;
+  border-radius: .8rem;
+  background: #fff;
+}
+.gp-followup-proof-dialog::backdrop { background: #102a43ad; }
+.gp-followup-proof-dialog img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 80dvh;
+  object-fit: contain;
+  margin: .5rem auto 0;
+}
+
 @media (max-width: 600px) {
   .gp-followup-fields { grid-template-columns: minmax(0, 1fr); }
   .gp-followup-actions button { flex: 1 1 auto; }
