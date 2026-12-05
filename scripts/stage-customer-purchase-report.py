@@ -1068,8 +1068,8 @@ class CustomerPurchaseReportStage:
             )
         (output / credit).parent.mkdir(parents=True, exist_ok=True)
         (output / credit).write_bytes(candidate)
-        script = '<script defer src="/assets/order-followup.js?v=27"></script>'
-        for previous_version in range(1, 27):
+        script = '<script defer src="/assets/order-followup.js?v=28"></script>'
+        for previous_version in range(1, 28):
             old_script = f'<script defer src="/assets/order-followup.js?v={previous_version}"></script>'
             if old_script in app:
                 app = self._insert(app, old_script, script)
@@ -1131,10 +1131,10 @@ class CustomerPurchaseReportStage:
     def stage_followup_styles(self, app: str) -> str:
         """Replace the known legacy links and load each stylesheet exactly once."""
         shipping = '<link rel="stylesheet" href="/assets/order-shipping-receipts.css?v=1">'
-        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=13">'
+        followup = '<link rel="stylesheet" href="/assets/order-followup.css?v=14">'
         dock = '<link rel="stylesheet" href="/assets/order-details-v2-approved-20261024.css'
         app = re.sub(
-            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|1[0-3])">\r?\n?',
+            r'<link rel="stylesheet" href="/assets/order-followup\.css\?v=(?:[1-9]|1[0-4])">\r?\n?',
             "",
             app,
         )

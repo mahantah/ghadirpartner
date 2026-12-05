@@ -166,23 +166,35 @@
     parent.append(panel);
     return panel;
   }
-  async function preview(target, id, proof) {
+  /** Load an authorized document once for both the tile and its full-size view. */
+  async function proofFile(id, proof) {
     const query = new URLSearchParams({order_id: id, token: proof.proof_token});
     const {mime, data} = await request(endpoint + "/document?" + query);
     if (!["application/pdf", "image/jpeg", "image/png"].includes(mime)) throw new Error("نوع فایل قابل نمایش نیست.");
-    if (mime === "application/pdf") {
-      const link = element("a", "دانلود PDF فیش");
-      link.download = "receipt.pdf";
-      link.href = "data:" + mime + ";base64," + data;
-      target.replaceChildren(link);
-      return;
-    }
+    return {mime, url: "data:" + mime + ";base64," + data};
+  }
+
+  /** Open the image without expanding the surrounding order form. */
+  function openProofImage(url, label, opener) {
+    const dialog = element("dialog");
+    dialog.className = "gp-followup-proof-dialog";
+    dialog.dir = "rtl";
+    dialog.setAttribute("aria-label", label);
+    const close = element("button", "بستن");
+    close.type = "button";
+    close.className = "btn2";
+    close.addEventListener("click", () => dialog.close());
     const image = element("img");
-    image.alt = "تصویر فیش مشتری";
-    image.className = "gp-followup-proof-image";
-    image.src = "data:" + mime + ";base64," + data;
-    await image.decode();
-    target.replaceChildren(image);
+    image.alt = label;
+    image.src = url;
+    dialog.append(close, image);
+    dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (opener.isConnected) opener.focus();
+    }, {once: true});
+    document.body.append(dialog);
+    dialog.showModal();
   }
   function group(parent, className) {
     const node = element("div");
@@ -222,19 +234,57 @@
     try { return enteredAmount(input, minimum); }
     catch { return invalidField(input, input.value.trim() ? message : "این کادر را تکمیل کنید."); }
   }
-  function showProof(card, id, proof, label, seen, safe, message) {
+  function showProof(card, proof, label, seen, safe, message, loadProof) {
     const row = group(card, "gp-followup-proof");
-    const area = element("div");
-    row.append(button(label, safe(message, async () => {
-      await preview(area, id, proof);
-      const link = area.querySelector("a");
-      if (link) link.addEventListener("click", () => seen.add(proof.proof_token), {once: true});
-      else seen.add(proof.proof_token);
-    })));
+    const load = () => loadProof(proof);
+    const tile = button(proof.proof_mime === "application/pdf" ? "PDF" : "▧", safe(message, async () => {
+      const {mime, url} = await load();
+      if (mime === "application/pdf") {
+        const link = element("a");
+        link.download = "receipt.pdf";
+        link.href = url;
+        link.click();
+      } else {
+        const image = element("img");
+        image.src = url;
+        await image.decode();
+        openProofImage(url, label, tile);
+      }
+      seen.add(proof.proof_token);
+    }));
+    tile.className = "gp-followup-proof-thumb";
+    tile.setAttribute("aria-label", label);
+    row.append(tile);
     if (proof.note) row.append(element("p", proof.note));
-    row.append(area);
+    if (proof.proof_mime === "application/pdf") return;
+    const thumbnail = async () => {
+      try {
+        const {mime, url} = await load();
+        if (mime === "application/pdf") {
+          tile.textContent = "PDF";
+          return;
+        }
+        const image = element("img");
+        image.alt = "";
+        image.src = url;
+        await image.decode();
+        tile.replaceChildren(image);
+      } catch {
+        // Keep the tile actionable so users can retry a failed thumbnail request.
+      }
+    };
+    if (typeof IntersectionObserver !== "function") {
+      void thumbnail();
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      void thumbnail();
+    });
+    observer.observe(tile);
   }
-  function receiptCard(card, {id, proofs, review, initialToken, safe, creditStatus, update}) {
+  function receiptCard(card, {proofs, review, initialToken, safe, creditStatus, update, loadProof}) {
     const status = review.status ?? "pending";
     const labels = {pending: "در انتظار بررسی", approved: "تأییدشده", rejected: "ردشده"};
     const badge = element("span", labels[status]);
@@ -247,14 +297,20 @@
       return;
     }
     const seen = new Set();
+    const gallery = element("div");
+    gallery.className = "gp-followup-proof-gallery";
     for (const [index, proof] of proofs.entries()) {
       const suffix = proofs.length > 1 ? " " + (index + 1).toLocaleString("fa-IR") : "";
-      showProof(card, id, proof, "پیش‌نمایش فیش" + suffix, seen, safe, creditStatus);
+      showProof(gallery, proof, "نمایش فیش" + suffix, seen, safe, creditStatus, loadProof);
     }
-    if (status === "rejected") return;
+    if (status === "rejected") {
+      card.append(gallery);
+      return;
+    }
     const fields = group(card, "gp-followup-fields");
     const amount = field(fields, "مبلغ (تومان)", status === "approved" ? review.amount : review.claimed_amount ?? "", true);
     const note = field(fields, "توضیحات بررسی");
+    card.append(gallery);
     const actions = group(card, "gp-followup-actions");
     const run = action => safe(creditStatus, async () => {
       if (action === "approve" && (!proofs.length || seen.size !== proofs.length)) {
@@ -268,7 +324,9 @@
       await update(initialToken ? action + "_order_receipt" : action, payload);
     });
     if (status === "pending") {
-      actions.append(button("تأیید فیش", run("approve")));
+      const approve = button("✓ تأیید فیش", run("approve"));
+      approve.classList.add("gp-followup-approve");
+      actions.append(approve);
       const reject = button("رد فیش", run("reject"));
       reject.classList.add("gp-followup-reject");
       actions.append(reject);
@@ -869,6 +927,15 @@
         creditStatus.textContent = "نتیجه ثبت شد.";
         await updateAlerts();
       };
+      const proofFiles = new Map();
+      const loadProof = proof => {
+        const token = proof.proof_token;
+        if (!proofFiles.has(token)) proofFiles.set(token, proofFile(id, proof).catch(error => {
+          proofFiles.delete(token);
+          throw error;
+        }));
+        return proofFiles.get(token);
+      };
       const showPayments = summary => {
         const receipts = summary.proofs ?? [];
         const repayments = summary.repayments ?? [];
@@ -906,12 +973,12 @@
           for (const [index, proof] of receipts.entries()) {
             if (proof.kind === "check") {
               const block = section(documents, "چک " + (index + 1).toLocaleString("fa-IR"));
-              showProof(block, id, proof, "پیش‌نمایش چک", new Set(), safe, creditStatus);
+              showProof(block, proof, "نمایش چک", new Set(), safe, creditStatus, loadProof);
               continue;
             }
             const block = section(documents, "فیش سفارش " + (index + 1).toLocaleString("fa-IR"));
             const review = proof.review ?? {};
-            receiptCard(block, {id, proofs: [proof], review, initialToken: proof.proof_token, safe, creditStatus, update});
+            receiptCard(block, {proofs: [proof], review, initialToken: proof.proof_token, safe, creditStatus, update, loadProof});
           }
         }
         if (summary.credit_amount > 0 || repayments.length) {
@@ -919,7 +986,7 @@
           repaymentsSection.append(element("p", "ماندهٔ اعتباری سفارش " + money(summary.outstanding)));
           for (const [index, item] of repayments.entries()) {
             const block = section(repaymentsSection, "فیش بازپرداخت " + (index + 1).toLocaleString("fa-IR"));
-            receiptCard(block, {id, proofs: item.proofs ?? [], review: item, safe, creditStatus, update});
+            receiptCard(block, {proofs: item.proofs ?? [], review: item, safe, creditStatus, update, loadProof});
           }
           if (summary.outstanding > 0 && (!summary.initial_payment || summary.can_submit)) {
             const manual = section(repaymentsSection, "ثبت دستی تسویهٔ تأییدشده");
