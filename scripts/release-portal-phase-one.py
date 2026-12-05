@@ -165,21 +165,15 @@ class PhaseOneRelease:
             for path, data in originals.items():
                 (source / path).parent.mkdir(parents=True, exist_ok=True)
                 (source / path).write_bytes(data)
-            labels = work / 'labels-v5348.php'
-            labels.write_bytes(self.read('lib/labels-v5348.php'))
-            probe = subprocess.run(
-                ['php', str(ROOT / 'tests/bijak-live-template.php'), str(labels)],
-                capture_output=True, text=True,
-            )
-            if probe.returncode:
-                code = labels.read_text()
-                defs = sorted(set(re.findall(r"\bfunction\s+([a-zA-Z_]\w*)\s*\(", code)))
-                calls = sorted(set(re.findall(r"(?<![$>\w])(gp_[a-zA-Z_]\w*)\s*\(", code)))
-                print(f"Bijak renderer external calls={sorted(set(calls) - set(defs))}")
-                raise RuntimeError('Synthetic render failed: ' + probe.stderr[-550:])
-            tags = re.findall(r"<([a-z]+)\s+[^>]*class=['\"]([a-zA-Z0-9_ -]+)['\"]", probe.stdout)
-            print(f"Bijak rendered classes={tags[:100]} includes-form={'چاپ بیجک' in probe.stdout}")
             stage(ROOT).stage(source, staged, source / "partners/index.php")
+            # Exercise the actual dispatch renderer with generated data only.
+            labels = work / "labels-v5348.php"
+            labels.write_bytes(self.read("lib/labels-v5348.php"))
+            subprocess.run(
+                ["php", str(ROOT / "tests/bijak-live-template.php"), str(labels),
+                 str(staged / "lib/bijak-notes.php")],
+                check=True,
+            )
             privacy = (source / "partners/privacy.html").read_text()
             note = "<p>در عضویت، کد ملی برای بررسی هویت توسط مدیر و شماره همراه برای ارسال کد تأیید دریافت می‌شود. وضعیت خواندن پیام‌های داخل برنامه برای پیگیری پیام‌ها ثبت می‌شود.</p>"
             if note not in privacy:

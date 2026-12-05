@@ -1016,26 +1016,6 @@ class CustomerPurchaseReportStage:
     def stage_bijak_notes(self, index: str) -> str:
         """Attach notes after the existing print route has authorized and loaded the order."""
         route = "if($p==='/pdf/order-details')"
-        # Report route shape only. Never log production PHP or data.
-        routes = list(re.finditer(r"if\s*\(\s*\$p\s*===\s*['\"](/[^'\"]+)['\"]", index))
-        for position, match in enumerate(routes):
-            end = routes[position + 1].start() if position + 1 < len(routes) else len(index)
-            body = index[match.start():end]
-            if match.group(1) != '/pdf/order-details' and 'چاپ بیجک' not in body and 'dispatchSheet' not in body:
-                continue
-            sheets = re.findall(r"<([a-z]+)\s+[^>]*class=['\"](?:dispatchSheet|sheet)\b", body, re.I)
-            buffers = sorted(set(re.findall(r"\bob_(?:start|end_flush|end_clean|get_clean|flush)\b", body)))
-            keys = sorted(set(re.findall(r"\[['\"]([a-zA-Z0-9_]*(?:notes?|description|remark)[a-zA-Z0-9_]*)['\"]\]", body, re.I)))
-            exits = len(re.findall(r'\bexit\b', body))
-            print(f"Bijak template check {match.group(1)} sheets={sheets} buffers={buffers} note-fields={keys} print-label={'چاپ بیجک' in body} exits={exits}")
-            calls = sorted(set(re.findall(r"(?<![$>\w])([a-zA-Z_]\w*)\s*\(", body)))
-            classes = sorted(set(re.findall(r"class=['\"]([a-zA-Z0-9_ -]+)['\"]", body)))
-            print(f"Bijak template shape calls={calls[:100]} classes={classes[:100]}")
-        def print_routes(text: str) -> list[str]:
-            return sorted(set(re.findall(r"['\"](/(?:print|pdf)/[a-zA-Z0-9_/-]+)", text)))
-        print(f"Bijak route inventory server={print_routes(index)}")
-        routes_modules = sorted(set(re.findall(r"['\"]/lib/([a-zA-Z0-9_-]*(?:print|pdf|dispatch|label|shipping)[a-zA-Z0-9_-]*\.php)['\"]", index)))
-        print(f"Bijak route modules={routes_modules}")
         start = index.index(route)
         order = re.search(r"\[\s*\$o\s*,[^;]+?\]\s*=\s*\$d\s*;", index[start:start + 2400])
         if order is None:
@@ -1048,9 +1028,15 @@ class CustomerPurchaseReportStage:
         ob_start(static fn(string $html): string => (new GpBijakNotes())->render($html, $bijakNote));
     }
 """
-        if index.startswith(hook, head):
-            return index
-        return index[:head] + hook + index[head:]
+        # Previously published routers already contain the renderer hook.
+        if not index.startswith(hook, head):
+            index = index[:head] + hook + index[head:]
+        # Opening the print view again must load the current saved order note.
+        cache_header = "    header('Cache-Control: private, no-store');\n"
+        hook_end = head + len(hook)
+        if not index.startswith(cache_header, hook_end):
+            index = index[:hook_end] + cache_header + index[hook_end:]
+        return index
 
     def stage_staff_order_edit(self, index: str) -> str:
         """Record order edits within the authenticated editor's existing transaction."""
@@ -1585,8 +1571,6 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
             )
         app = self.stage_console(app, source, output)
         app = self.stage_proof_documents(app, source, output)
-        print("Bijak browser paths=" + str(sorted(set(re.findall(r"['\"](/(?:print|pdf)/[a-zA-Z0-9_/-]+)", app)))))
-        print(f"Bijak labels in server={index.count('بیجک')} browser={app.count('بیجک')}")
         index = self.stage_bijak_notes(index)
         index = self.stage_staff_order_edit(index)
         index, app = self.stage_followup(index, app, source, output)
