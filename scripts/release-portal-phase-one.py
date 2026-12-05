@@ -172,6 +172,10 @@ class PhaseOneRelease:
                 capture_output=True, text=True,
             )
             if probe.returncode:
+                code = labels.read_text()
+                defs = sorted(set(re.findall(r"\bfunction\s+([a-zA-Z_]\w*)\s*\(", code)))
+                calls = sorted(set(re.findall(r"(?<![$>\w])(gp_[a-zA-Z_]\w*)\s*\(", code)))
+                print(f"Bijak renderer external calls={sorted(set(calls) - set(defs))}")
                 raise RuntimeError('Synthetic render failed: ' + probe.stderr[-550:])
             tags = re.findall(r"<([a-z]+)\s+[^>]*class=['\"]([a-zA-Z0-9_ -]+)['\"]", probe.stdout)
             print(f"Bijak rendered classes={tags[:100]} includes-form={'چاپ بیجک' in probe.stdout}")
