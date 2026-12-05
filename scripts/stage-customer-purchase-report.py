@@ -1028,6 +1028,14 @@ class CustomerPurchaseReportStage:
             keys = sorted(set(re.findall(r"\[['\"]([a-zA-Z0-9_]*(?:notes?|description|remark)[a-zA-Z0-9_]*)['\"]\]", body, re.I)))
             exits = len(re.findall(r'\bexit\b', body))
             print(f"Bijak template check {match.group(1)} sheets={sheets} buffers={buffers} note-fields={keys} print-label={'چاپ بیجک' in body} exits={exits}")
+            calls = sorted(set(re.findall(r"(?<![$>\w])([a-zA-Z_]\w*)\s*\(", body)))
+            classes = sorted(set(re.findall(r"class=['\"]([a-zA-Z0-9_ -]+)['\"]", body)))
+            print(f"Bijak template shape calls={calls[:100]} classes={classes[:100]}")
+        def print_routes(text: str) -> list[str]:
+            return sorted(set(re.findall(r"['\"](/(?:print|pdf)/[a-zA-Z0-9_/-]+)", text)))
+        print(f"Bijak route inventory server={print_routes(index)}")
+        routes_modules = sorted(set(re.findall(r"['\"]/lib/([a-zA-Z0-9_-]*(?:print|pdf|dispatch|label|shipping)[a-zA-Z0-9_-]*\.php)['\"]", index)))
+        print(f"Bijak route modules={routes_modules}")
         start = index.index(route)
         order = re.search(r"\[\s*\$o\s*,[^;]+?\]\s*=\s*\$d\s*;", index[start:start + 2400])
         if order is None:
@@ -1577,6 +1585,8 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
             )
         app = self.stage_console(app, source, output)
         app = self.stage_proof_documents(app, source, output)
+        print("Bijak browser paths=" + str(sorted(set(re.findall(r"['\"](/(?:print|pdf)/[a-zA-Z0-9_/-]+)", app)))))
+        print(f"Bijak labels in server={index.count('بیجک')} browser={app.count('بیجک')}")
         index = self.stage_bijak_notes(index)
         index = self.stage_staff_order_edit(index)
         index, app = self.stage_followup(index, app, source, output)
