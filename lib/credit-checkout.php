@@ -103,6 +103,9 @@ final class GpCreditCheckout
         if ($total <= 0 || $total !== (int) ($order['estimated_total'] ?? 0)) {
             throw new DomainException('برای تغییر مبلغ، سفارش را برای اصلاح برگردانید.', 409);
         }
+        if (isset($order['deferred_pricing_date']) && ($order['agent_settlement_review']['status'] ?? '') !== 'customer_resubmitted') {
+            throw new DomainException('قیمت روز سفارش باید اعلام شود و عامل فروش آن را تأیید کند.', 409);
+        }
         $candidate = $order;
         if (($candidate['agent_settlement_review']['status'] ?? '') === 'staff_review') {
             $details = $candidate['native_settlement'] ?? [];
