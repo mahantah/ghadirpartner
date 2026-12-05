@@ -43,6 +43,7 @@ jobs:
           php tests/order-proof-upload.php
           php tests/order-followup.php
           php tests/warehouse-operations.php
+          php tests/bijak-notes.php
           node --test tests/order-amendment-entry.test.js tests/order-return-action.test.js
           php -l lib/order-shipping-receipts-route.php
           php tests/order-shipping-receipts.php

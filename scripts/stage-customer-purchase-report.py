@@ -322,6 +322,7 @@ class CustomerPurchaseReportStage:
         "assets/warehouse-operations.css",
         "assets/warehouse-operations.js",
         "lib/warehouse-operations.php",
+        "lib/bijak-notes.php",
         "lib/warehouse-operations-route.php",
         "lib/order-return-exchange.php",
         "assets/order-shipping-receipts.js",
@@ -1012,6 +1013,25 @@ class CustomerPurchaseReportStage:
             '\n                card.append(this.detailLine("کد پیگیری ایران‌کیش", r521Text(onlineReceipt.reference)));',
         )
 
+    def stage_bijak_notes(self, index: str) -> str:
+        """Attach notes after the existing print route has authorized and loaded the order."""
+        route = "if($p==='/pdf/order-details')"
+        start = index.index(route)
+        order = re.search(r"\[\s*\$o\s*,[^;]+?\]\s*=\s*\$d\s*;", index[start:start + 2400])
+        if order is None:
+            raise ValueError("Order print data anchor missing.")
+        head = start + order.end()
+        hook = """
+    require_once __DIR__.'/lib/bijak-notes.php';
+    $bijakNote = (string)($o['notes'] ?? '');
+    if (trim($bijakNote) !== '') {
+        ob_start(static fn(string $html): string => (new GpBijakNotes())->render($html, $bijakNote));
+    }
+"""
+        if index.startswith(hook, head):
+            return index
+        return index[:head] + hook + index[head:]
+
     def stage_staff_order_edit(self, index: str) -> str:
         """Record order edits within the authenticated editor's existing transaction."""
         hook = "gp_staff_order_edit_transaction($x,$u,"
@@ -1545,6 +1565,7 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
             )
         app = self.stage_console(app, source, output)
         app = self.stage_proof_documents(app, source, output)
+        index = self.stage_bijak_notes(index)
         index = self.stage_staff_order_edit(index)
         index, app = self.stage_followup(index, app, source, output)
         index, app = self.stage_settlement_progress(index, app)
