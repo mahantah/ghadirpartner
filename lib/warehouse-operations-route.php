@@ -10,7 +10,9 @@ if ($p === '/api/warehouse/receipts' && $m === 'GET') {
         && (!is_string($day) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $day) || !is_string($model) || $model === ''))) {
         fail('تاریخ و مدل معتبر نیست');
     }
-    out(db(false, static fn(array $state): array => (new GpWarehouseOperations())->receipts($state['warehouse_movements'] ?? [], $day, $model)));
+    out(db(false, static fn(array $state): array => (new GpWarehouseOperations())->receipts(
+        $state['warehouse_movements'] ?? [], $day, $model, $day === null ? ($state['cartons'] ?? []) : []
+    )));
 }
 
 if (in_array($p, ['/api/order/wholesale-return', '/api/order/wholesale-exchange'], true) && $m === 'POST') {

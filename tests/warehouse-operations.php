@@ -42,3 +42,13 @@ assert_true($report['days'][0]['models'][0]['quantity'] === 2, 'two inbound move
 assert_true($operations->receipts($state['warehouse_movements'], $day, 'MOREFUN - H9 PRO')['serials'] === ['P125000001', 'P125000002'],
     'serial expansion excludes outbound movement');
 echo "Wholesale operations and receipt report passed.\n";
+
+$receipt = ['type' => 'receipt', 'to_warehouse_id' => 1, 'from_warehouse_id' => 0,
+    'created_at' => $day.' 08:00:00', 'product' => 'MOREFUN - H9 PRO', 'qty' => 1];
+$historical = $receipt + ['note' => 'رسید انبار / ورود کارتن BOX-2', 'serials' => ['P125000150']];
+$recorded = $receipt + ['supplier' => 'تأمین‌کننده ثبت‌شده', 'serials' => ['P125000151']];
+$summary = $operations->receipts(array_merge($state['warehouse_movements'], [$historical, $recorded]), null, null,
+    [['code' => 'BOX-2', 'supplier' => 'تأمین‌کننده کارتن']]);
+assert_true($summary['days'][0]['models'][0]['quantity'] === 4, 'supplier labels do not change totals');
+assert_true($summary['days'][0]['models'][0]['suppliers'] === ['تأمین‌کننده کارتن', 'تأمین‌کننده ثبت‌شده'],
+    'receipts return the saved supplier and fall back to the original carton supplier');
