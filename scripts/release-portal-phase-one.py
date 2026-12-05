@@ -12,6 +12,7 @@ import sys
 from ftplib import FTP_TLS, error_perm
 from importlib import import_module
 from pathlib import Path
+from shutil import which
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import urlopen
@@ -135,6 +136,32 @@ class PhaseOneRelease:
                 if error.code not in (401, 403):
                     raise
 
+    def verify_bijak_layout(self, work: Path, staged: Path) -> None:
+        """Print a synthetic order through the installed dispatch template."""
+        labels = work / "labels-v5348.php"
+        labels.write_bytes(self.read("lib/labels-v5348.php"))
+        preview = work / "bijak.html"
+        subprocess.run(
+            ["php", str(ROOT / "tests/bijak-live-template.php"), str(labels),
+             str(staged / "lib/bijak-notes.php"), str(preview)],
+            check=True,
+        )
+        browser = which("google-chrome") or which("chromium")
+        if browser is None:
+            raise RuntimeError("Chromium is required to verify the dispatch print layout.")
+        pdf = work / "bijak.pdf"
+        subprocess.run(
+            [browser, "--headless", "--no-sandbox", "--disable-background-networking",
+             "--host-resolver-rules=MAP * ~NOTFOUND", "--no-pdf-header-footer",
+             f"--user-data-dir={work / 'bijak-chrome'}", f"--print-to-pdf={pdf}",
+             preview.as_uri()],
+            check=True, capture_output=True, timeout=30,
+        )
+        pages = len(re.findall(rb"/Type\s*/Page\b", pdf.read_bytes()))
+        if pages != 1:
+            raise RuntimeError(f"Synthetic dispatch slip printed on {pages} pages; expected one.")
+        print("Synthetic dispatch slip printed on one page with the full order note.")
+
     def run(self, apply: bool) -> None:
         """Prepare and lint the exact live candidate, then apply when explicitly invoked."""
         module = import_module("stage-customer-purchase-report")
@@ -166,14 +193,7 @@ class PhaseOneRelease:
                 (source / path).parent.mkdir(parents=True, exist_ok=True)
                 (source / path).write_bytes(data)
             stage(ROOT).stage(source, staged, source / "partners/index.php")
-            # Exercise the actual dispatch renderer with generated data only.
-            labels = work / "labels-v5348.php"
-            labels.write_bytes(self.read("lib/labels-v5348.php"))
-            subprocess.run(
-                ["php", str(ROOT / "tests/bijak-live-template.php"), str(labels),
-                 str(staged / "lib/bijak-notes.php")],
-                check=True,
-            )
+            self.verify_bijak_layout(work, staged)
             privacy = (source / "partners/privacy.html").read_text()
             note = "<p>در عضویت، کد ملی برای بررسی هویت توسط مدیر و شماره همراه برای ارسال کد تأیید دریافت می‌شود. وضعیت خواندن پیام‌های داخل برنامه برای پیگیری پیام‌ها ثبت می‌شود.</p>"
             if note not in privacy:
