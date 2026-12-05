@@ -24,14 +24,17 @@ $order = [
     'id' => 1,
     'number' => 'TEST-BIJAK',
     'created_at' => '2026-12-05',
-    'items' => [['product' => 'کالای آزمایشی', 'qty' => 1]],
-    'notes' => "یادداشت آزمایشی\n<urgent> &",
+    'items' => [['product' => 'کارتخوان آزمایشی I90', 'qty' => 100],
+        ['product' => 'کارتخوان آزمایشی V77', 'qty' => 50]],
+    'package_text' => 'کارتخوان آزمایشی مدل I90، کارتخوان آزمایشی مدل V77، رول حرارتی آزمایشی ۱۴ متری',
+    'notes' => "۱۰ کارتن رول آزمایشی ۱۴ متری\nمدل آزمایشی H9 Pro <urgent> &",
 ];
 $_SERVER['HTTP_HOST'] = 'example.test';
 require $argv[2];
+$previewFile = $argv[3];
 
 // Capture the same response buffer used by the authenticated print route.
-ob_start(static function (string $html) use ($order): string {
+ob_start(static function (string $html) use ($order, $previewFile): string {
     $rendered = (new GpBijakNotes())->render($html, $order['notes']);
     $document = new DOMDocument();
     $document->loadHTML('<?xml encoding="UTF-8">'.$rendered, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
@@ -46,6 +49,7 @@ ob_start(static function (string $html) use ($order): string {
         fwrite(STDERR, "Saved order notes are missing from the printable details column.\n");
         exit(1);
     }
+    file_put_contents($previewFile, $rendered);
     return "Synthetic order notes verified in the live dispatch template.\n";
 });
 gp_print_order_dispatch_slips($order, [], [], ['x' => 0, 'y' => 0, 'w' => 100, 'h' => 150], []);

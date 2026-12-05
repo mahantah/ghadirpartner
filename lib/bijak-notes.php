@@ -56,7 +56,10 @@ final class GpBijakNotes
             && strpos($existing, htmlspecialchars($note, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')) !== false) {
             return $html;
         }
-        $notes = '<div class="gp-bijak-notes" style="margin-top:3mm;padding:2mm 3mm;border:1px solid #9aa8b5;border-radius:2mm;line-height:1.55;overflow-wrap:anywhere;break-inside:avoid">'
+        // Fix the note size so mobile text inflation cannot push the slip onto a second sheet.
+        $notes = '<div class="gp-bijak-notes" style="margin-top:1mm;padding:0.75mm 1.25mm;'
+            .'border:1px solid #9aa8b5;border-radius:1mm;font-size:9pt;line-height:1.2;'
+            .'-webkit-text-size-adjust:none;text-size-adjust:none;overflow-wrap:anywhere;break-inside:avoid">'
             .'<strong>توضیحات سفارش</strong><div style="white-space:pre-wrap" dir="auto">'
             .htmlspecialchars($note, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</div></div>';
         return substr_replace($html, $notes, $dispatchCard[1] ?? $end, 0);
