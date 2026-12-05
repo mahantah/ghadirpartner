@@ -166,6 +166,14 @@ class PhaseOneRelease:
                 (source / path).parent.mkdir(parents=True, exist_ok=True)
                 (source / path).write_bytes(data)
             stage(ROOT).stage(source, staged, source / "partners/index.php")
+            # Exercise the actual dispatch renderer with generated data only.
+            labels = work / "labels-v5348.php"
+            labels.write_bytes(self.read("lib/labels-v5348.php"))
+            subprocess.run(
+                ["php", str(ROOT / "tests/bijak-live-template.php"), str(labels),
+                 str(staged / "lib/bijak-notes.php")],
+                check=True,
+            )
             privacy = (source / "partners/privacy.html").read_text()
             note = "<p>در عضویت، کد ملی برای بررسی هویت توسط مدیر و شماره همراه برای ارسال کد تأیید دریافت می‌شود. وضعیت خواندن پیام‌های داخل برنامه برای پیگیری پیام‌ها ثبت می‌شود.</p>"
             if note not in privacy:

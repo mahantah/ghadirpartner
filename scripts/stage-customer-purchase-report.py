@@ -1028,9 +1028,15 @@ class CustomerPurchaseReportStage:
         ob_start(static fn(string $html): string => (new GpBijakNotes())->render($html, $bijakNote));
     }
 """
-        if index.startswith(hook, head):
-            return index
-        return index[:head] + hook + index[head:]
+        # Previously published routers already contain the renderer hook.
+        if not index.startswith(hook, head):
+            index = index[:head] + hook + index[head:]
+        # Opening the print view again must load the current saved order note.
+        cache_header = "    header('Cache-Control: private, no-store');\n"
+        hook_end = head + len(hook)
+        if not index.startswith(cache_header, hook_end):
+            index = index[:hook_end] + cache_header + index[hook_end:]
+        return index
 
     def stage_staff_order_edit(self, index: str) -> str:
         """Record order edits within the authenticated editor's existing transaction."""

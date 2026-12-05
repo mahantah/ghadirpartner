@@ -17,6 +17,7 @@ final class GpBijakNotes
         preg_match_all('~<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?</\1\s*>|</?(div|section|article)\b[^>]*>~i', $html, $tokens, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
         $containers = [];
         $last = [];
+        $dispatchCard = null;
         foreach ($tokens as $token) {
             $tag = strtolower($token[2][0] ?? '');
             if ($tag === '') {
@@ -26,7 +27,7 @@ final class GpBijakNotes
             if (strpos($markup, '</') !== 0) {
                 preg_match('~\bclass\s*=\s*(["\x27])(.*?)\1~is', $markup, $classes);
                 $classList = preg_split('/\s+/', trim($classes[2] ?? '')) ?: [];
-                $containers[] = [$tag, $offset, array_intersect(['dispatchSheet', 'sheet'], $classList)];
+                $containers[] = [$tag, $offset, array_intersect(['dispatchSheet', 'dispatchCard', 'sheet'], $classList)];
                 continue;
             }
             $container = end($containers);
@@ -39,6 +40,12 @@ final class GpBijakNotes
             }
         }
         $sheet = $last['dispatchSheet'] ?? $last['sheet'] ?? null;
+        if (isset($last['dispatchCard'], $last['dispatchSheet'])
+            && $last['dispatchCard'][0] > $last['dispatchSheet'][0]
+            && $last['dispatchCard'][1] < $last['dispatchSheet'][1]) {
+            // Keep the text in the printed details column, below its package rows.
+            $dispatchCard = $last['dispatchCard'];
+        }
         if ($sheet === null) {
             return $html;
         }
@@ -49,9 +56,9 @@ final class GpBijakNotes
             && strpos($existing, htmlspecialchars($note, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')) !== false) {
             return $html;
         }
-        $notes = '<div class="gp-bijak-notes" style="margin-top:3mm;padding:2mm 3mm;border:1px solid #9aa8b5;border-radius:2mm;line-height:1.55;overflow-wrap:anywhere">'
+        $notes = '<div class="gp-bijak-notes" style="margin-top:3mm;padding:2mm 3mm;border:1px solid #9aa8b5;border-radius:2mm;line-height:1.55;overflow-wrap:anywhere;break-inside:avoid">'
             .'<strong>توضیحات سفارش</strong><div style="white-space:pre-wrap" dir="auto">'
             .htmlspecialchars($note, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8').'</div></div>';
-        return substr_replace($html, $notes, $end, 0);
+        return substr_replace($html, $notes, $dispatchCard[1] ?? $end, 0);
     }
 }

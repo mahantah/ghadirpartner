@@ -22,4 +22,13 @@ $legacy = '<div class="sheet"><div class="notes"><b>توضیحات سفارش:</
 if ($printer->render($legacy, 'ارسال فوری') !== $legacy) {
     throw new RuntimeException('Existing notes must not be duplicated.');
 }
+$dispatch = '<section class="sheet dispatchSheet"><div class="dispatchGrid">'
+    .'<div class="dispatchLeft">بارکد</div><div class="rightCard dispatchCard">'
+    .'<section class="packageCard"><div>مشخصات مرسوله</div></section></div></div></section>';
+$dispatchNotes = $printer->render($dispatch, 'در شعبه تحویل شود');
+if (strpos($dispatchNotes, '</div></section><div class="gp-bijak-notes"') === false
+    || strpos($dispatchNotes, 'در شعبه تحویل شود</div></div></div></div></section>') === false) {
+    throw new RuntimeException('Dispatch description must follow the package rows inside the grid.');
+}
+
 echo "Bijak notes inside printable sheet verified.\n";
