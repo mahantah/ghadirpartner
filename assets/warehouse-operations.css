@@ -57,6 +57,7 @@
 .gp-receipt-day > details { border-block-start: 1px solid #e3ebf2; }
 .gp-receipt-day summary { padding: .75rem .45rem; cursor: pointer; }
 .gp-receipt-day summary strong { color: #873e05; }
+.gp-receipt-day .gp-receipt-supplier { display: block; margin-block-start: .2rem; color: #475f75; }
 .gp-receipt-serials {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));

@@ -1089,11 +1089,17 @@ class CustomerPurchaseReportStage:
                 app = self._insert(app, script, return_script + "\n" + script)
         old_operations = ('<link rel="stylesheet" href="/assets/warehouse-operations.css?v=1">\n'
                           '<script defer src="/assets/warehouse-operations.js?v=1"></script>')
-        operations = old_operations.replace("?v=1", "?v=2")
-        if old_operations in app:
-            app = self._insert(app, old_operations, operations)
-        elif operations not in app:
+        operations = old_operations.replace("?v=1", "?v=3")
+        for version in (1, 2):
+            previous = old_operations.replace("?v=1", f"?v={version}")
+            if previous in app:
+                app = self._insert(app, previous, operations)
+        if operations not in app:
             app = self._insert(app, script, script + "\n" + operations)
+        exit_report = "function renderExitReport(){"
+        app = self._insert(app, exit_report, exit_report +
+            "if(typeof window.gpRenderWarehouseExitReport==='function'){updateExitSortIcons();"
+            "return window.gpRenderWarehouseExitReport(exitRows(),customerById,exitItemQty,EXIT_SORT);}")
         alerts = """<button class="gp-order-alerts" type="button" id="gpOrderAlerts" aria-haspopup="dialog" aria-label="اعلان‌های سفارش" title="اعلان‌های سفارش" hidden>
   <span aria-hidden="true">🔔</span><span class="gp-order-alert-badge" id="gpOrderAlertsCount" hidden></span>
 </button>
