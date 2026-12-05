@@ -165,17 +165,16 @@ class PhaseOneRelease:
             for path, data in originals.items():
                 (source / path).parent.mkdir(parents=True, exist_ok=True)
                 (source / path).write_bytes(data)
-            renderer = self.read("lib/labels-v5348.php").decode()
-            match = re.search(r"(?m)^function\s+gp_print_order_dispatch_slips\s*\(([^)]*)\)", renderer)
-            if match is None:
-                raise RuntimeError("BIJAK_RENDERER_NOT_FOUND")
-            end = re.search(r"(?m)^function\s+", renderer[match.end():])
-            body = renderer[match.end():match.end() + end.start()] if end else renderer[match.end():]
-            params = re.findall(r"\$[a-zA-Z_]\w*", match.group(1))
-            tags = sorted(set(re.findall(r"<([a-z]+)\s+[^>]*class=['\"]([a-zA-Z0-9_ -]+)['\"]", body)))
-            calls = sorted(set(re.findall(r"(?<![$>\w])([a-zA-Z_]\w*)\s*\(", body)))
-            keys = sorted(set(re.findall(r"\$[a-zA-Z_]\w*\[['\"]([a-zA-Z_][a-zA-Z0-9_]*)['\"]\]", body)))
-            print(f"Bijak renderer params={params} tags={tags[:100]} calls={calls[:100]} fields={keys[:100]}")
+            labels = work / 'labels-v5348.php'
+            labels.write_bytes(self.read('lib/labels-v5348.php'))
+            probe = subprocess.run(
+                ['php', str(ROOT / 'tests/bijak-live-template.php'), str(labels)],
+                capture_output=True, text=True,
+            )
+            if probe.returncode:
+                raise RuntimeError('Synthetic render failed: ' + probe.stderr[-550:])
+            tags = re.findall(r"<([a-z]+)\s+[^>]*class=['\"]([a-zA-Z0-9_ -]+)['\"]", probe.stdout)
+            print(f"Bijak rendered classes={tags[:100]} includes-form={'چاپ بیجک' in probe.stdout}")
             stage(ROOT).stage(source, staged, source / "partners/index.php")
             privacy = (source / "partners/privacy.html").read_text()
             note = "<p>در عضویت، کد ملی برای بررسی هویت توسط مدیر و شماره همراه برای ارسال کد تأیید دریافت می‌شود. وضعیت خواندن پیام‌های داخل برنامه برای پیگیری پیام‌ها ثبت می‌شود.</p>"
