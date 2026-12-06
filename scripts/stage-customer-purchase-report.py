@@ -105,6 +105,10 @@ class CustomerPurchaseReportStage:
       <tbody></tbody>
     </table></div>
   </section>"""
+    _wallet_panel = _wallet_search_card.replace(
+        "</details>", _wallet_refund_section + "\n</details>"
+    )
+    _wallet_panel_pattern = re.compile(r'<details\b[^>]*\bid="gpPortalWallet"[^>]*>.*?</details>', re.DOTALL)
     _consignment_assets = _wallet_search_assets.replace(
         "navigation.js?v=10", "navigation.js?v=11"
     ).replace("portal-phase-two.css?v=6", "portal-phase-two.css?v=7")
@@ -1330,13 +1334,19 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
         position = auth.end() - len("return $u;}")
         return router[:position] + guard.replace("GP_ACCOUNT_ROOT", root) + router[position:]
 
+    def stage_wallet_panel(self, app: str) -> str:
+        """Keep one wallet at its existing location across repeated releases."""
+        panels = list(self._wallet_panel_pattern.finditer(app))
+        if not panels:
+            anchor = self._section + self._card + self._activity_card
+            return self._insert(app, anchor, anchor + self._wallet_panel)
+        for panel in reversed(panels[1:]):
+            app = app[:panel.start()] + app[panel.end():]
+        panel = panels[0]
+        return app[:panel.start()] + self._wallet_panel.strip() + app[panel.end():]
+
     def stage_account_refunds(self, app: str, partner: str | None) -> tuple[str, str | None]:
-        """Expose the finance queue and install the authenticated customer account routes."""
-        if self._wallet_refund_section not in app:
-            app = self._insert(
-                app, self._wallet_search_card,
-                self._wallet_search_card.replace("</details>", self._wallet_refund_section + "\n</details>"),
-            )
+        """Install the finance wallet script and authenticated customer account routes."""
         current = 'src="/assets/portal-wallet-report.js?v=6"'
         if current not in app:
             old = 'src="/assets/portal-wallet-report.js?v=5"'
@@ -1393,7 +1403,7 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
             "$mobile=",
         )
         app = self._insert(
-            re.sub(r'\n  <section data-wallet-refunds>.*?</section>', "", (source / "app.html").read_text(), flags=re.DOTALL)
+            (source / "app.html").read_text()
             .replace('src="/assets/portal-wallet-report.js?v=5"', 'src="/assets/portal-wallet-report.js?v=4"')
             .replace('src="/assets/portal-wallet-report.js?v=6"', 'src="/assets/portal-wallet-report.js?v=4"'),
             self._section,
@@ -1481,18 +1491,9 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
         if self._consignment_assets not in app:
             app = self._insert(app, self._settings_menu_assets, self._wallet_search_assets)
             app = self._insert(app, self._wallet_search_assets, self._consignment_assets)
-        if self._wallet_ipg_card not in app and self._wallet_search_card not in app:
-            if self._wallet_credit_card not in app:
-                app = self._insert(
-                    app,
-                    self._section + self._card + self._activity_card,
-                    self._section + self._card + self._activity_card + self._wallet_card,
-                )
-                app = self._insert(app, self._wallet_card, self._wallet_credit_card)
-            app = self._insert(app, self._wallet_credit_card, self._wallet_ipg_card)
-        app = self._insert(app, self._wallet_ipg_card, self._wallet_search_card)
+        app = self.stage_wallet_panel(app)
         if self._consignment_search_card not in app:
-            app = self._insert(app, self._wallet_search_card, self._wallet_search_card + self._consignment_card)
+            app = self._insert(app, self._wallet_panel, self._wallet_panel + self._consignment_card)
             app = self._insert(app, self._consignment_card, self._consignment_search_card)
         app = self._insert(
             app,

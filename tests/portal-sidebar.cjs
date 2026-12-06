@@ -60,4 +60,10 @@ assert.match(readAsset("ui-v53435-menu2.js"), /label\(b, 'مرکز پیامک', 
 for (const page of ["gpPortalActivityPage", "gpPortalWalletPage", "gpCustomerReportPage", "gpPortalMessagesPage", "gpMembershipPage"]) {
   assert.ok(sidebar.includes(page), page);
 }
+const shell = fs.readFileSync(root + "/app.html", "utf8");
+const walletPanels = shell.match(/<details\b[^>]*\bid="gpPortalWallet"[^>]*>[\s\S]*?<\/details>/g) ?? [];
+assert.equal(walletPanels.length, 1, "only one wallet can receive navigation and report events");
+assert.match(walletPanels[0], /name="customer_search"/);
+assert.match(walletPanels[0], /data-wallet-refunds/);
+assert.match(shell, /gpPortalWalletPage:\['finance'\]/);
 console.log("Customers, general reports and settings survive sidebar permission refreshes.");
