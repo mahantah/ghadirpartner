@@ -1364,14 +1364,27 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
             delivery_date = """
         if($isCustomer){
             $suggestedDate=$x['suggested_shipping_date']??'';
-            if(!is_string($suggestedDate)||($suggestedDate!==''&&(
-                !preg_match('~^1[34][0-9]{2}/(?:0[1-9]|1[0-2])/(?:0[1-9]|[12][0-9]|3[01])$~D',$suggestedDate)
-                ||normalize_jalali_input($suggestedDate)!==$suggestedDate))){
+            if(!is_string($suggestedDate)||($suggestedDate!==''&&
+                !preg_match('~^1[34][0-9]{2}/(?:0[1-9]|1[0-2])/(?:0[1-9]|[12][0-9]|3[01])$~D',$suggestedDate))){
                 fail('تاریخ پیشنهادی ارسال معتبر نیست.',422);
             }
             if($suggestedDate!=='')$o['suggested_shipping_date']=$suggestedDate;
         }
 """
+            # Previously staged routers call a normalizer defined only by the automation entry point.
+            legacy_date = delivery_date.replace(
+                "$suggestedDate!==''&&\n", "$suggestedDate!==''&&(\n"
+            ).replace(
+                "$suggestedDate))){",
+                "$suggestedDate)\n                ||normalize_jalali_input($suggestedDate)!==$suggestedDate))){",
+            )
+            previous_fix = delivery_date.replace(
+                "            if(!is_string($suggestedDate)",
+                "            // The checkout accepts canonical dates, so reporting normalization is unnecessary.\n"
+                "            if(!is_string($suggestedDate)",
+            )
+            for existing in (legacy_date, previous_fix):
+                partner = partner.replace(existing, "")
             partner = self._insert(partner, shipping, delivery_date + shipping)
         return app, partner
 
