@@ -29,3 +29,19 @@ jobs:
           python3 tests/native-banners-stage.py
           python3 -m py_compile scripts/stage-native-banners.py scripts/release-native-banners.py
           node --check assets/native-banners.js
+      - name: Check typed admin editor
+        run: |
+          npm ci --prefix tooling/partial-delivery-web --ignore-scripts --no-audit --no-fund
+          tooling/partial-delivery-web/node_modules/.bin/tsc --strict --allowJs --checkJs --noEmit --target es2022 --lib es2022,dom assets/native-banners.js
+      - name: Exercise admin editing on phone and desktop layouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          browser="$(command -v google-chrome || command -v chromium)"
+          for size in '390,844' '1440,1000'; do
+            "$browser" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --allow-file-access-from-files --no-first-run --window-size="$size" --virtual-time-budget=5000 --dump-dom "file://$GITHUB_WORKSPACE/tests/native-banners.html" > /tmp/native-banners.html 2>/tmp/native-banners-chrome.log
+            if ! grep -Fq 'NATIVE_BANNERS_PASS</output>' /tmp/native-banners.html; then
+              grep -o 'NATIVE_BANNERS_FAIL[^<]*' /tmp/native-banners.html || true
+              exit 1
+            fi
+          done
