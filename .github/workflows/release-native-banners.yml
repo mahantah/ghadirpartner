@@ -1,0 +1,57 @@
+name: Inspect or release native app banners
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspect live-source compatibility or apply the approved release
+        required: true
+        default: inspect
+        type: choice
+        options: [inspect, apply]
+      confirmation:
+        description: Type DEPLOY_NATIVE_BANNERS only for an approved production apply
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ghadirpartner-production-web
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+    steps:
+      - name: Require an explicitly approved main-branch release
+        env:
+          OPERATION: ${{ inputs.operation }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [ "$OPERATION" = apply ]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test "$CONFIRMATION" = DEPLOY_NATIVE_BANNERS
+          fi
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check fixtures and inspect the current hosted source privately
+        run: |
+          php tests/native-banners.php
+          python3 tests/native-banners-stage.py
+          node --check assets/native-banners.js
+          python3 scripts/release-native-banners.py inspect
+      - name: Apply the explicitly approved native banner release
+        if: inputs.operation == 'apply'
+        run: python3 scripts/release-native-banners.py apply
