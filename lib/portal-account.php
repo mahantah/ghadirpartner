@@ -55,7 +55,7 @@ final class GpPortalAccount
     {
         $level = $actor['portal_access_level'] ?? null;
         if (empty($actor['portal_delegate_owner']) || $level === null) return;
-        $commonReads = ['/api/me', '/api/native/account-access', '/api/catalog', '/api/products',
+        $commonReads = ['/api/order-intake','/api/me', '/api/native/account-access', '/api/catalog', '/api/products',
             '/api/offers', '/api/orders', '/api/notifications', '/api/native/panel-switches'];
         $salesReads = ['/api/addresses', '/api/customers', '/api/native/credit', '/api/orders/irankish'];
         $financeReads = ['/api/native/credit', '/api/order-followup', '/api/order-followup/document',
