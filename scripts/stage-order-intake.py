@@ -77,7 +77,12 @@ class OrderIntakeStage:
                 )
             elif name == "app.html":
                 asset = '<script defer src="/assets/order-intake.js?v=1"></script>'
-                content = self._insert(content, "</body>", asset + "\n</body>")
+                if asset not in content:
+                    endings = list(re.finditer(r"</body\s*>", content, re.IGNORECASE))
+                    if not endings:
+                        raise ValueError("Missing application body closing tag")
+                    position = endings[-1].start()
+                    content = content[:position] + asset + "\n" + content[position:]
             elif "'/api/order-intake'" not in content:
                 content = self._insert(
                     content, "$commonReads = [", "$commonReads = ['/api/order-intake',"
