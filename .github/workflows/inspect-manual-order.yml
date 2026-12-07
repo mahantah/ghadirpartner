@@ -1,5 +1,6 @@
 name: Inspect manual order transaction read only
 on:
+  workflow_dispatch:
   push:
     branches: [fix/manual-order-transaction]
     paths: ['scripts/inspect-manual-order.py', '.github/workflows/inspect-manual-order.yml']
