@@ -1,0 +1,35 @@
+name: Order intake controls checks
+on:
+  push:
+    branches: [feature/ordering-controls]
+  pull_request:
+    paths: ['lib/order-intake*', 'assets/order-intake.js', 'tests/order-intake*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          php -l lib/order-intake.php
+          php -l lib/order-intake-route.php
+          php tests/order-intake.php
+          php tests/order-intake-route.php
+          python3 -m pip install ruff mypy
+          python3 -m ruff check scripts/stage-order-intake.py scripts/release-order-intake.py tests/order-intake-stage.py
+          python3 -m ruff format --check scripts/stage-order-intake.py scripts/release-order-intake.py tests/order-intake-stage.py
+          python3 -m mypy --strict scripts/stage-order-intake.py scripts/release-order-intake.py
+          python3 tests/order-intake-stage.py
+          python3 tests/native-order-flow-patch.py
+          node --check assets/order-intake.js
+          npm ci --prefix tooling/partial-delivery-web --ignore-scripts --no-audit --no-fund
+          tooling/partial-delivery-web/node_modules/.bin/tsc --allowJs --checkJs --noEmit --strict --target ES2022 --lib ES2022,DOM assets/order-intake.js
+          tooling/partial-delivery-web/node_modules/.bin/prettier --check assets/order-intake.js
