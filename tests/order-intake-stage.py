@@ -13,3 +13,6 @@ for partner in (False, True):
     assert output.count('assertOpen') == 1
     assert stage.stage_order_intake(output, partner=partner) == output
 print('Order intake stage passed')
+
+legacy = "require __DIR__.'/lib/portal-activity-routes.php';\nif($p==='/api/orders/add'){$u=auth(['sales']);$o=db(true,function(&$s)use($u){$s['orders'][]=[];return [];});out($o);}"
+assert 'assertOpen($s)' in stage.stage_order_intake(legacy, partner=False)

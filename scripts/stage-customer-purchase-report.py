@@ -1405,7 +1405,7 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
         marker = "/* GP_ORDER_INTAKE_TRANSACTION */"
         if marker in router:
             return router
-        route = re.search(r"if\s*\(\s*\$p\s*===\s*['\"]/api/orders/add['\"]\s*&&\s*\$m\s*===\s*['\"]POST['\"]\s*\)", router)
+        route = re.search(r"if\s*\(\s*\$p\s*===\s*['\"]/api/orders/add['\"](?:\s*&&\s*\$m\s*===\s*['\"]POST['\"])?\s*\)", router)
         if route is None:
             raise ValueError("Expected one authenticated order creation route.")
         callback = re.search(r"db\(\s*true\s*,\s*(?:static\s+)?function\s*\([^)]*&\$(\w+)\s*\)\s*(?:use\s*\([^)]*\)\s*)?\{", router[route.end():])
