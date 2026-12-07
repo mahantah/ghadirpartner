@@ -33,6 +33,9 @@ class ManualOrderInspection:
         if path.endswith("index.php"):
             route = re.search(r"if\s*\(\s*\$p\s*===\s*['\"]/api/orders/add['\"]", source)
             if route:
+                facts["order_route_line"] = source.count("\n", 0, route.start()) + 1
+                loader_position = source.find("/lib/order-intake-route.php")
+                facts["intake_loader_precedes_order_route"] = 0 <= loader_position < route.start()
                 region = source[route.start():route.start()+1800]
                 facts["guard_is_in_order_callback"] = bool(re.search(r"db\(true,\s*function\([^)]*\).*?GP_ORDER_INTAKE_TRANSACTION", region, re.S))
                 facts["guard_present_in_route_prefix"] = "GP_ORDER_INTAKE_TRANSACTION" in region
