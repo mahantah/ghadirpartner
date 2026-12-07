@@ -33,14 +33,24 @@ class OrderIntakeStage:
         if loader not in router:
             router = self._insert(router, anchor, loader + "\n" + anchor)
         marker = "/* GP_ORDER_INTAKE_TRANSACTION */"
-        if marker in router:
-            return router
+        if router.count(loader) != 1:
+            raise ValueError("Expected one order intake loader.")
         route = re.search(
             r"if\s*\(\s*\$p\s*===\s*['\"]/api/orders/add['\"](?:\s*&&\s*\$m\s*===\s*['\"]POST['\"])?\s*\)",
             router,
         )
         if route is None:
             raise ValueError("Expected one authenticated order creation route.")
+        if router.index(loader) > route.start():
+            # Staff order creation exits before the later activity routes are loaded.
+            position = route.start()
+            router = router.replace(loader + "\n", "", 1)
+            if loader in router:
+                raise ValueError("Expected a standalone order intake loader.")
+            router = router[:position] + loader + "\n" + router[position:]
+            return self.stage_order_intake(router, partner=partner)
+        if marker in router:
+            return router
         callback = re.search(
             r"db\(\s*true\s*,\s*(?:static\s+)?function\s*\([^)]*&\$(\w+)\s*\)\s*(?:use\s*\([^)]*\)\s*)?\{",
             router[route.end() :],
