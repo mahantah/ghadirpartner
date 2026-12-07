@@ -1,0 +1,43 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>Banner manager fixture</title>
+<section id="settings"></section><output id="result">RUNNING</output>
+<script>
+const writes=[];
+let saved={revision:4,items:[{id:'one',title:'اول',description:'توضیح',image_url:'',target:'offers',enabled:true},{id:'two',title:'دوم',description:'',image_url:'',target:'catalog',enabled:false}]};
+window.confirm=()=>true;
+window.fetch=async (path,options)=>{
+  if(path!=='/api/native/banners/manage')throw new Error('Unexpected request');
+  if(options.method==='POST'){
+    const body=JSON.parse(options.body);writes.push(body);
+    if(body.revision!==saved.revision)return {ok:false,status:409,json:async()=>({message:'conflict'})};
+    saved={revision:body.revision+1,items:body.items};
+  }
+  return {ok:true,status:200,json:async()=>structuredClone(saved)};
+};
+</script>
+<script src="../assets/native-banners.js"></script>
+<script>
+const wait=()=>new Promise(resolve=>setTimeout(resolve,30));
+const assert=(value,message)=>{if(!value)throw new Error(message);};
+const button=text=>Array.from(document.querySelectorAll('button')).find(node=>node.textContent===text);
+(async()=>{
+  try{
+    await wait();
+    assert(document.querySelectorAll('fieldset').length===2,'Load existing records');
+    assert(button('بالاتر').disabled,'First record cannot move higher');
+    button('افزودن بنر').click();
+    const third=document.querySelectorAll('fieldset')[2];
+    const title=third.querySelector('input');title.value='بنر جدید';title.dispatchEvent(new Event('input'));
+    assert(third.querySelector('select').value==='offers','Reviewable default target');
+    third.querySelectorAll('button')[0].click();
+    button('ذخیرهٔ همهٔ بنرها').click();await wait();
+    assert(writes.length===1 && writes[0].revision===4,'Revision accompanies writes');
+    assert(writes[0].items[1].title==='بنر جدید','Persist reordered new record');
+    assert(writes[0].items[2].enabled===false,'Preserve disabled banners');
+    assert(document.querySelector('[role=status]').textContent==='بنرها ذخیره شدند.','Confirmed save feedback');
+    document.querySelectorAll('fieldset')[1].querySelectorAll('button')[2].click();
+    button('ذخیرهٔ همهٔ بنرها').click();await wait();
+    assert(writes[1].items.length===2 && writes[1].revision===5,'Delete uses the new revision');
+    document.getElementById('result').textContent='NATIVE_BANNERS_PASS';
+  }catch(error){document.getElementById('result').textContent='NATIVE_BANNERS_FAIL '+error.message;}
+})();
+</script></html>
