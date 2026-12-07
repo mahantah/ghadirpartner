@@ -1,0 +1,31 @@
+name: Native app banners checks
+on:
+  push:
+    branches: [feature/native-home-banners]
+  pull_request:
+    paths: ['lib/native-banners*', 'assets/native-banners.js', 'scripts/*native-banners.py', 'config/native-banners.yaml', 'tests/native-banners*', '.github/workflows/native-banners-checks.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate banner behavior and integration
+        run: |
+          php -l lib/native-banners.php
+          php -l lib/native-banners-route.php
+          php tests/native-banners.php
+          python3 tests/native-banners-stage.py
+          python3 -m py_compile scripts/stage-native-banners.py scripts/release-native-banners.py
+          node --check assets/native-banners.js
