@@ -275,10 +275,6 @@ class CustomerPurchaseReportStage:
     anime_asset = "anime-waapi-4.5.0.min.js"
     offer_editor_assets = ("offer-plan-code.css", "offer-plan-code.js")
     _files = (
-        "lib/order-intake.php",
-        "lib/order-intake-route.php",
-        "config/order-intake.yaml",
-        "assets/order-intake.js",
         "assets/automation-forms.css",
         "assets/automation-forms.js",
         "assets/anime-waapi-4.5.0.min.js",
@@ -1392,33 +1388,6 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
             partner = self._insert(partner, shipping, delivery_date + shipping)
         return app, partner
 
-    def stage_order_intake(self, router: str, *, partner: bool) -> str:
-        """Install the public status route and gate creation inside its write transaction."""
-        root = "dirname(__DIR__)" if partner else "__DIR__"
-        loader = f"require {root}.'/lib/order-intake-route.php';"
-        anchor = (
-            "require dirname(__DIR__).'/lib/order-followup-route.php';"
-            if partner else "require __DIR__.'/lib/portal-activity-routes.php';"
-        )
-        if loader not in router:
-            router = self._insert(router, anchor, loader + "\n" + anchor)
-        marker = "/* GP_ORDER_INTAKE_TRANSACTION */"
-        if marker in router:
-            return router
-        route = re.search(r"if\s*\(\s*\$p\s*===\s*['\"]/api/orders/add['\"](?:\s*&&\s*\$m\s*===\s*['\"]POST['\"])?\s*\)", router)
-        if route is None:
-            raise ValueError("Expected one authenticated order creation route.")
-        callback = re.search(r"db\(\s*true\s*,\s*(?:static\s+)?function\s*\([^)]*&\$(\w+)\s*\)\s*(?:use\s*\([^)]*\)\s*)?\{", router[route.end():])
-        if callback is None:
-            raise ValueError("Expected the locked order creation callback.")
-        position = route.end() + callback.end()
-        guard = (
-            marker + " global $gpOrderIntake; "
-            "try{$gpOrderIntake->assertOpen($" + callback.group(1) + ");}"
-            "catch(DomainException $error){fail($error->getMessage(),$error->getCode());}\n"
-        )
-        return router[:position] + guard + router[position:]
-
     def stage(
         self, source: Path, output: Path, partner_router: Path | None = None
     ) -> None:
@@ -1703,12 +1672,6 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
         access_asset = '<script defer src="/assets/portal-customer-access.js?v=1"></script>'
         app = self._insert(app, closing, access_asset + "\n" + closing)
         app, router = self.stage_account_refunds(app, router)
-        index = self.stage_order_intake(index, partner=False)
-        if router is not None:
-            router = self.stage_order_intake(router, partner=True)
-        intake_asset = '<script defer src="/assets/order-intake.js?v=1"></script>'
-        if intake_asset not in app:
-            app = self._insert(app, closing, intake_asset + "\n" + closing)
         output.mkdir(parents=True, exist_ok=True)
         for name in self._files:
             path = output / name

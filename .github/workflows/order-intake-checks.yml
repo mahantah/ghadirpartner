@@ -22,6 +22,11 @@ jobs:
           php -l lib/order-intake.php
           php -l lib/order-intake-route.php
           php tests/order-intake.php
+          php tests/order-intake-route.php
+          python3 -m pip install ruff mypy
+          python3 -m ruff check scripts/stage-order-intake.py scripts/release-order-intake.py tests/order-intake-stage.py
+          python3 -m ruff format --check scripts/stage-order-intake.py scripts/release-order-intake.py tests/order-intake-stage.py
+          python3 -m mypy --strict scripts/stage-order-intake.py scripts/release-order-intake.py
           python3 tests/order-intake-stage.py
           python3 tests/native-order-flow-patch.py
           node --check assets/order-intake.js

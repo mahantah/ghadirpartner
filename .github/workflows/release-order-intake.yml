@@ -1,0 +1,33 @@
+name: Inspect and release order intake controls
+on:
+  pull_request:
+    paths: ['scripts/*order-intake.py', 'lib/order-intake*', 'assets/order-intake.js', '.github/workflows/release-order-intake.yml']
+  push:
+    branches: [main]
+    paths: ['scripts/*order-intake.py', 'lib/order-intake*', 'assets/order-intake.js', '.github/workflows/release-order-intake.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ghadirpartner-production-web
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - name: Validate policy and inspect live code
+        run: |
+          php tests/order-intake.php
+          python3 tests/order-intake-stage.py
+          python3 scripts/release-order-intake.py inspect
+      - name: Install reviewed intake controls
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: python3 scripts/release-order-intake.py apply
