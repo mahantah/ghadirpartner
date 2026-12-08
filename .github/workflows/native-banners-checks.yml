@@ -1,9 +1,9 @@
 name: Native app banners checks
 on:
   push:
-    branches: [feature/native-home-banners]
+    branches: [feature/native-home-banners, feature/native-banner-upload]
   pull_request:
-    paths: ['lib/native-banners*', 'assets/native-banners.js', 'scripts/*native-banners.py', 'config/native-banners.yaml', 'tests/native-banners*', '.github/workflows/native-banners-checks.yml']
+    paths: ['lib/native-banner*', 'assets/native-banners.js', 'scripts/*native-banners.py', 'config/native-banner*', 'tests/native-banner*', '.github/workflows/native-banners-checks.yml']
 permissions:
   contents: read
 jobs:
@@ -25,7 +25,10 @@ jobs:
         run: |
           php -l lib/native-banners.php
           php -l lib/native-banners-route.php
+          php -l lib/native-banner-images.php
           php tests/native-banners.php
+          php tests/native-banner-images.php
+          python3 tests/native-banner-upload.py
           python3 tests/native-banners-stage.py
           python3 -m py_compile scripts/stage-native-banners.py scripts/release-native-banners.py
           node --check assets/native-banners.js
