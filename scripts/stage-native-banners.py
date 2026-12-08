@@ -25,7 +25,9 @@ class NativeBannersStage:
                 if content.count(loader) != 1:
                     raise ValueError("Duplicate native banner router loader")
             elif name == "app.html":
-                asset = '<script defer src="/assets/native-banners.js?v=1"></script>'
+                old_asset = '<script defer src="/assets/native-banners.js?v=1"></script>'
+                asset = '<script defer src="/assets/native-banners.js?v=2"></script>'
+                content = content.replace(old_asset, asset)
                 if asset not in content:
                     endings = list(re.finditer(r"</body\s*>", content, re.IGNORECASE))
                     if not endings:
@@ -40,7 +42,7 @@ class NativeBannersStage:
             target = output / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content.encode("utf-8"))
-        for name in ("lib/native-banners.php", "lib/native-banners-route.php", "assets/native-banners.js", "config/native-banners.yaml"):
+        for name in ("lib/native-banners.php", "lib/native-banners-route.php", "lib/native-banner-images.php", "assets/native-banners.js", "config/native-banners.yaml", "config/native-banner-images.yaml"):
             target = output / name
             target.parent.mkdir(parents=True, exist_ok=True)
             copyfile(self.repository / name, target)
