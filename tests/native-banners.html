@@ -53,7 +53,7 @@ const button=text=>Array.from(document.querySelectorAll('button')).find(node=>no
     const files=new DataTransfer();files.items.add(new File([blob],'fixture.png',{type:'image/png'}));
     const picker=document.querySelector('input[type=file]');picker.files=files.files;picker.dispatchEvent(new Event('change'));
     for(let attempt=0;attempt<30 && !document.querySelector('[role=status]').textContent.includes('تصویر آپلود شد');attempt++)await wait();
-    assert(uploads.length===1,'Upload one file as multipart');
+    assert(uploads.length===1,'Upload one file as multipart: '+document.querySelector('[role=status]').textContent);
     const preview=document.querySelector('fieldset img');
     for(let attempt=0;attempt<30 && !preview.complete;attempt++)await wait();
     assert(!preview.hidden && preview.naturalWidth===1200,'Render uploaded-image preview');
