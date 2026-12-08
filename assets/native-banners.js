@@ -96,16 +96,15 @@
       }
       this.busy = true; this.lockImageControls(true); this.status.textContent = 'در حال بررسی و آپلود تصویر…';
       try {
-        const bitmap = await createImageBitmap(file);
-        const valid = bitmap.width > 0 && bitmap.height > 0 && Math.max(bitmap.width, bitmap.height) <= policy.max_dimension;
-        bitmap.close();
-        if (!valid) throw new Error(`حداکثر عرض یا ارتفاع تصویر ${policy.max_dimension} پیکسل است.`);
+        // Inspect dimensions on the server before asking the browser to decode the preview.
         const body = new FormData(); body.append('image', file);
         const response = await fetch('/api/native/banners/upload', {method:'POST', credentials:'same-origin', body});
         const data = await response.json().catch(() => {throw new Error('پاسخ آپلود دریافت نشد؛ حجم فایل و اتصال را بررسی کنید.');});
         if (!response.ok) throw new Error(data.message || data.error || 'آپلود تصویر ناموفق بود.');
         if (typeof data.image_url !== 'string' || !/^\/assets\/[A-Za-z0-9_/-]+\.(png|jpe?g|webp)$/i.test(data.image_url)
-          || !Number.isInteger(data.width) || !Number.isInteger(data.height) || !Number.isInteger(data.bytes)) throw new Error('پاسخ آپلود معتبر نیست.');
+          || !Number.isInteger(data.width) || !Number.isInteger(data.height) || !Number.isInteger(data.bytes)
+          || data.width < 1 || data.height < 1 || Math.max(data.width,data.height) > policy.max_dimension
+          || data.bytes < 1 || data.bytes > policy.max_bytes) throw new Error('پاسخ آپلود معتبر نیست.');
         item.image_url = data.image_url; this.imageMeta.set(item.image_url, data); this.dirty = true;
         this.render(); this.status.textContent = 'تصویر آپلود شد؛ برای اعمال بنر در اپ، «ذخیرهٔ همهٔ بنرها» را بزنید.';
       } catch (error) {this.status.textContent = error instanceof Error ? error.message : 'آپلود تصویر ناموفق بود.';}
