@@ -87,6 +87,8 @@ class NativeBannersRelease:
                 for path in staged.rglob("*")
                 if path.is_file() and path.relative_to(staged).as_posix() not in entries
             ]
+            # The live entry points already include this router; install its new helpers first.
+            dependencies.sort(key=lambda name: (name == "lib/native-banners-route.php", name))
             backups: dict[str, bytes | None] = dict(originals)
             for name in dependencies:
                 try:
