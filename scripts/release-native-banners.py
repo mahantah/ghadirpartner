@@ -87,6 +87,8 @@ class NativeBannersRelease:
                 for path in staged.rglob("*")
                 if path.is_file() and path.relative_to(staged).as_posix() not in entries
             ]
+            # The live entry points already include this router; install its new helpers first.
+            dependencies.sort(key=lambda name: (name == "lib/native-banners-route.php", name))
             backups: dict[str, bytes | None] = dict(originals)
             for name in dependencies:
                 try:
@@ -107,18 +109,13 @@ class NativeBannersRelease:
                     if response.status != 200:
                         raise RuntimeError("Application health check failed")
                 for prefix in ("", "/partners"):
-                    try:
-                        with urlopen(
-                            self.site + prefix + "/api/native/banners", timeout=30
-                        ):
-                            raise RuntimeError(
-                                "Native banners must require authentication"
-                            )
-                    except HTTPError as error:
-                        if error.code not in (401, 403):
-                            raise RuntimeError(
-                                "Native banners route verification failed"
-                            ) from error
+                    for route in ("/api/native/banners", "/api/native/banners/manage", "/api/native/banners/upload"):
+                        try:
+                            with urlopen(self.site + prefix + route, timeout=30):
+                                raise RuntimeError("Native banner routes must require authentication")
+                        except HTTPError as error:
+                            if error.code not in (401, 403):
+                                raise RuntimeError("Native banner route verification failed") from error
                 print(
                     "Native banners controls installed and authenticated routes verified."
                 )
@@ -154,4 +151,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

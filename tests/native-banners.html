@@ -1,17 +1,25 @@
 <!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>Banner manager fixture</title>
 <section id="settings"></section><output id="result">RUNNING</output>
 <script>
-const writes=[];
+const writes=[], uploads=[];
+const policy={max_bytes:2097152,max_dimension:4096,recommended_width:1200,recommended_height:600};
+let previewData='';
+const imageSource=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');
+Object.defineProperty(HTMLImageElement.prototype,'src',{get:imageSource.get,set(value){imageSource.set.call(this,value.startsWith('/assets/') && previewData ? previewData : value);}});
 let saved={revision:4,items:[{id:'one',title:'اول',description:'توضیح',image_url:'',target:'offers',enabled:true},{id:'two',title:'دوم',description:'',image_url:'',target:'catalog',enabled:false}]};
 window.confirm=()=>true;
 window.fetch=async (path,options)=>{
+  if(path==='/api/native/banners/upload'){
+    const file=options.body.get('image');uploads.push(file);
+    return {ok:true,status:200,json:async()=>({image_url:'/assets/native-banners/fixture.png',width:1200,height:600,bytes:file.size})};
+  }
   if(path!=='/api/native/banners/manage')throw new Error('Unexpected request');
   if(options.method==='POST'){
     const body=JSON.parse(options.body);writes.push(body);
     if(body.revision!==saved.revision)return {ok:false,status:409,json:async()=>({message:'conflict'})};
     saved={revision:body.revision+1,items:body.items};
   }
-  return {ok:true,status:200,json:async()=>structuredClone(saved)};
+  return {ok:true,status:200,json:async()=>({...structuredClone(saved),image_policy:policy})};
 };
 </script>
 <script src="../assets/native-banners.js"></script>
@@ -37,6 +45,21 @@ const button=text=>Array.from(document.querySelectorAll('button')).find(node=>no
     document.querySelectorAll('fieldset')[1].querySelectorAll('button')[2].click();
     button('ذخیرهٔ همهٔ بنرها').click();await wait();
     assert(writes[1].items.length===2 && writes[1].revision===5,'Delete uses the new revision');
+    assert(document.querySelector('input[type=file]').getAttribute('accept')==='image/png,image/jpeg,image/webp','Restrict file picker formats');
+    assert(document.querySelector('small').textContent.includes('1200 × 600'),'Show recommended dimensions under upload');
+    const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=600;
+    canvas.getContext('2d').fillRect(0,0,1200,600);previewData=canvas.toDataURL('image/png');
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    const files=new DataTransfer();files.items.add(new File([blob],'fixture.png',{type:'image/png'}));
+    const picker=document.querySelector('input[type=file]');picker.files=files.files;picker.dispatchEvent(new Event('change'));
+    for(let attempt=0;attempt<30 && !document.querySelector('[role=status]').textContent.includes('تصویر آپلود شد');attempt++)await wait();
+    assert(uploads.length===1,'Upload one file as multipart: '+document.querySelector('[role=status]').textContent);
+    const preview=document.querySelector('fieldset img');
+    for(let attempt=0;attempt<30 && !preview.complete;attempt++)await wait();
+    assert(!preview.hidden && preview.naturalWidth===1200,'Render uploaded-image preview');
+    assert(preview.nextElementSibling.textContent.includes('1200 × 600'),'Show actual image dimensions');
+    button('ذخیرهٔ همهٔ بنرها').click();await wait();
+    assert(writes[2].items[0].image_url==='/assets/native-banners/fixture.png','Save the returned immutable image path');
     document.getElementById('result').textContent='NATIVE_BANNERS_PASS';
   }catch(error){document.getElementById('result').textContent='NATIVE_BANNERS_FAIL '+error.message;}
 })();
