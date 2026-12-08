@@ -49,6 +49,8 @@ jobs:
       - name: Check fixtures and inspect the current hosted source privately
         run: |
           php tests/native-banners.php
+          php tests/native-banner-images.php
+          python3 tests/native-banner-upload.py
           python3 tests/native-banners-stage.py
           node --check assets/native-banners.js
           python3 scripts/release-native-banners.py inspect
