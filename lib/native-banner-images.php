@@ -22,6 +22,7 @@ final class GpNativeBannerImages
     /** Persist only bounded raster images under immutable, server-generated public filenames. */
     public function store(string $source): array
     {
+        clearstatcache(true,$source);
         $size=filesize($source);
         if($size===false || $size<1 || $size>$this->policy['max_bytes']) throw new DomainException('حجم تصویر باید حداکثر ۲ مگابایت باشد.',413);
         $bytes=file_get_contents($source);
