@@ -312,6 +312,9 @@ final class GpOrderFollowup
         if (!$this->canReturn($order)) {
             throw new DomainException('این سفارش در مرحله‌ای نیست که بتوان آن را برای اصلاح برگرداند.', 409);
         }
+        if (isset($order['deferred_pricing_date']) && substr($now,0,10) < $order['deferred_pricing_date']) {
+            throw new DomainException('تاریخ اعلام قیمت این سفارش هنوز نرسیده است.', 409);
+        }
         $reason = $this->note($request, true);
         $version = (int) ($order['customer_correction']['version'] ?? 0) + 1;
         $terms = null;
@@ -351,6 +354,7 @@ final class GpOrderFollowup
     /** Reuse the original order identity, confirmation context and payment documents on resubmission. */
     public function preserveRevision(array $previous, array &$order, array $newFiles, string $now): void
     {
+        if (isset($previous['deferred_pricing_date'])) $order['deferred_pricing_date'] = $previous['deferred_pricing_date'];
         if (isset($previous['agent_settlement_review'])) {
             $order['agent_settlement_review'] = $previous['agent_settlement_review'];
             $order['agent_settlement_review']['status'] = 'customer_resubmitted';

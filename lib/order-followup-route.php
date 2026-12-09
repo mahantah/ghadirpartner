@@ -1,6 +1,15 @@
 <?php
 declare(strict_types=1);
 
+if (in_array($p,['/api/issued-invoices','/api/issued-invoices/document'],true)) require __DIR__.'/issued-invoices-route.php';
+
+if ($p === '/api/order-pricing-window' && $m === 'GET') {
+    auth(['customer']);
+    require_once __DIR__.'/order-pricing-hours.php';
+    header('Cache-Control: no-store');
+    out(['deferred_date'=>GpOrderPricingHours::deferredDate(new DateTimeImmutable())]);
+}
+
 require __DIR__.'/order-shipping-receipts-route.php';
 
 if (!in_array($p, ['/api/order-followup', '/api/order-followup/alerts', '/api/order-followup/document'], true)) return;
