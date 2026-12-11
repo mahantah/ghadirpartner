@@ -24,10 +24,15 @@ final class GpWarehouseOperations
     }
 
     /** Read daily totals or the serials for one day and model from recorded inbound movements. */
-    public function receipts(array $movements, ?string $day, ?string $model): array
+    public function receipts(array $movements, ?string $day, ?string $model, array $cartons = []): array
     {
         $totals = [];
         $serials = [];
+        $suppliers = [];
+        $cartonSuppliers = [];
+        foreach ($cartons as $carton) {
+            $cartonSuppliers[trim((string)($carton['code'] ?? ''))] = trim((string)($carton['supplier'] ?? ''));
+        }
         foreach ($movements as $movement) {
             if ((int)($movement['to_warehouse_id'] ?? 0) !== self::WHOLESALE
                 || (int)($movement['from_warehouse_id'] ?? 0) === self::WHOLESALE) continue;
@@ -41,13 +46,22 @@ final class GpWarehouseOperations
                 continue;
             }
             $totals[$date][$product] = ($totals[$date][$product] ?? 0) + (int)($movement['qty'] ?? count($movement['serials'] ?? []));
+            $supplier = trim((string)($movement['supplier'] ?? ''));
+            if ($supplier === '' && ($movement['type'] ?? '') === 'receipt'
+                && preg_match('~^رسید انبار / ورود کارتن\s+(.+)$~uD', (string)($movement['note'] ?? ''), $match)) {
+                $supplier = $cartonSuppliers[trim($match[1])] ?? '';
+            }
+            if ($supplier !== '') $suppliers[$date][$product][$supplier] = $supplier;
         }
         krsort($totals);
         $days = [];
         foreach ($totals as $date => $products) {
             uksort($products, 'strnatcasecmp');
             $rows = [];
-            foreach ($products as $product => $quantity) $rows[] = ['product' => (string)$product, 'quantity' => $quantity];
+            foreach ($products as $product => $quantity) {
+                $rows[] = ['product' => (string)$product, 'quantity' => $quantity,
+                    'suppliers' => array_values($suppliers[$date][$product] ?? [])];
+            }
             $days[] = ['day' => $date, 'models' => $rows];
         }
         return $day === null ? ['days' => $days] : ['serials' => $serials];
