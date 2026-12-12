@@ -41,7 +41,7 @@ const button=text=>Array.from(document.querySelectorAll('button')).find(node=>no
     assert(writes.length===1 && writes[0].revision===4,'Revision accompanies writes');
     assert(writes[0].items[1].title==='بنر جدید','Persist reordered new record');
     assert(writes[0].items[2].enabled===false,'Preserve disabled banners');
-    assert(document.querySelector('[role=status]').textContent==='بنرها ذخیره شدند.','Confirmed save feedback');
+    assert(document.querySelector('[role=status]').textContent.includes('بنرها ذخیره شدند؛ ۲ بنر فعال'),'Confirmed active-banner count after save');
     document.querySelectorAll('fieldset')[1].querySelectorAll('button')[2].click();
     button('ذخیرهٔ همهٔ بنرها').click();await wait();
     assert(writes[1].items.length===2 && writes[1].revision===5,'Delete uses the new revision');
@@ -57,6 +57,7 @@ const button=text=>Array.from(document.querySelectorAll('button')).find(node=>no
     const preview=document.querySelector('fieldset img');
     for(let attempt=0;attempt<30 && !preview.complete;attempt++)await wait();
     assert(!preview.hidden && preview.naturalWidth===1200,'Render uploaded-image preview');
+    assert(preview.getBoundingClientRect().width<=480,'Keep banner preview compact');
     assert(preview.nextElementSibling.textContent.includes('1200 × 600'),'Show actual image dimensions');
     button('ذخیرهٔ همهٔ بنرها').click();await wait();
     assert(writes[2].items[0].image_url==='/assets/native-banners/fixture.png','Save the returned immutable image path');
