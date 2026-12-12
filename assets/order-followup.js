@@ -17,9 +17,12 @@
     const pending = review && !(review.checked?.settlement && review.checked?.shipping);
     const online = order.online_payment_label ? element("small", order.online_payment_label).outerHTML : "";
     const receipt = order.online_payment_receipt;
+    const wallet = order.wallet_payment;
+    const walletText = (wallet?.paid > 0 ? element("small", "پرداخت ثبت‌شده از کیف پول · " + money(wallet.paid)).outerHTML : "")
+      + (wallet?.reserved > 0 ? element("small", "رزرو کیف پول · در انتظار تأیید · " + money(wallet.reserved)).outerHTML : "");
     const result = receipt ? element("small", receipt.status +
       " · کد پیگیری " + receipt.reference + " · " + money(receipt.amount)).outerHTML : "";
-    const editBadge = online + result + (pending
+    const editBadge = online + result + walletText + (pending
       ? '<span class="badge pay-check">ویرایش شده · نیاز به بررسی</span>'
       : review ? '<span class="badge">ویرایش شده · بررسی شد</span>' : "");
     const selector = `data-settlement-order="${Number(order.id) || 0}"`;
@@ -118,7 +121,8 @@
     const order = typeof ORD !== "undefined" ? ORD.find(item => Number(item.id) === id) : null;
     if (order) order.settlement_progress = summary.settlement_progress;
     const shown = {id, settlement_progress: summary.settlement_progress, order_edit_review: order?.order_edit_review,
-      online_payment_label: order?.online_payment_label, online_payment_receipt: order?.online_payment_receipt};
+      online_payment_label: order?.online_payment_label, online_payment_receipt: order?.online_payment_receipt,
+      wallet_payment: order?.wallet_payment};
     for (const node of document.querySelectorAll(`[data-settlement-order="${id}"]`)) {
       node.outerHTML = settlementHtml(shown, order && typeof detailPayBadge === "function" ? detailPayBadge(order.payment_status) : "");
     }
