@@ -77,7 +77,7 @@
       this.list.querySelectorAll('fieldset').forEach(fieldset => {fieldset.disabled = true;});
       try {
         const data = await this.request(this.items); this.items = data.items; this.revision = data.revision;
-        this.dirty = false; this.status.textContent = 'بنرها ذخیره شدند.'; this.render();
+        this.dirty = false; this.status.textContent = 'بنرها ذخیره شدند؛ ' + this.items.filter(item => item.enabled).length.toLocaleString('fa-IR') + ' بنر فعال برای نمایش در اپ. تغییرها حداکثر تا ۱۵ ثانیه در صفحهٔ باز اپ دریافت می‌شوند.'; this.render();
       } catch (error) {this.status.textContent = error instanceof Error ? error.message : 'ذخیره ناموفق بود.';}
       finally {this.busy = false; this.save.disabled = false; this.list.querySelectorAll('fieldset').forEach(fieldset => {fieldset.disabled = false;});}
     }
@@ -124,7 +124,7 @@
         : 'آپلود تصویر هنوز روی این نسخهٔ سرور در دسترس نیست.';
       picker.setAttribute('aria-describedby', hint.id); label.append(picker, hint); box.append(label);
       const preview = document.createElement('img'); preview.alt = `پیش‌نمایش بنر ${index + 1}`;
-      preview.style.cssText = 'width:100%;aspect-ratio:2/1;object-fit:cover;border-radius:16px;background:#102a43';
+      preview.style.cssText = 'width:100%;max-width:480px;max-height:240px;aspect-ratio:2/1;object-fit:contain;border-radius:12px;background:#102a43';
       const dimensions = document.createElement('small'); dimensions.style.cssText = 'display:block;line-height:1.9';
       const update = () => {
         const valid = /^\/assets\/[A-Za-z0-9_/-]+\.(png|jpe?g|webp)$/i.test(item.image_url);
@@ -148,7 +148,7 @@
     render() {
       this.list.replaceChildren(); this.add.disabled = this.items.length >= 20;
       this.items.forEach((item, index) => {
-        const box = document.createElement('fieldset'); box.style.cssText = 'margin-block:16px;padding:16px;display:grid;gap:12px;min-width:0';
+        const box = document.createElement('fieldset'); box.style.cssText = 'margin-block:12px;padding:12px;display:grid;gap:8px;min-width:0;max-width:720px';
         const legend = document.createElement('legend'); legend.textContent = `بنر ${index + 1}`; box.append(legend);
         /** @param {'title'|'description'|'image_url'} key @param {string} label @param {number} max */
         const field = (key, label, max) => {

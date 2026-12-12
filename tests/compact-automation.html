@@ -1,0 +1,19 @@
+<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../assets/redesign-v5348.css"><link rel="stylesheet" href="../assets/ui-v53417.css">
+<style>body{margin:0}.wrap{box-sizing:border-box}.card input{max-width:100%;box-sizing:border-box}table{width:100%}#app>header .topnav{box-sizing:border-box}button,input{font:inherit}</style>
+<div id="app"><header><nav class="topnav"><button data-tab="orders"><span class="gp-menu-text">سفارش‌ها</span></button></nav></header>
+<main class="wrap"><section class="card"><h3>گزارش آزمایشی</h3><input aria-label="جستجو"><button>نمایش گزارش</button><div class="tablewrap"><table><tr><th>شرکت</th></tr><tr><td>نام آزمایشی</td></tr></table></div></section></main></div><output id="result">RUNNING</output>
+<script>
+onload=()=>{try {
+const style=selector=>getComputedStyle(document.querySelector(selector));
+const check=(condition,message)=>{if(!condition)throw Error(message)};
+check(style('#app').fontSize==='14px','Readable compact body');
+check(style('.card').paddingTop==='14px','Reduced card padding');
+check(style('td').paddingTop==='9px','Reduced table spacing');
+check(style('.card h3').fontSize==='16px','Reduced title size');
+check(parseFloat(style('.card input').minHeight)>=(innerWidth<=700?44:38),'Keep touch-sized controls');
+check(parseFloat(style('[data-tab]').minHeight)>=(innerWidth<=700?44:38),'Responsive navigation targets');
+check(document.querySelector('.card').getBoundingClientRect().right<=innerWidth+1,'No card overflow');
+document.querySelector('#result').textContent='COMPACT_AUTOMATION_PASS';
+}catch(error){document.querySelector('#result').textContent='COMPACT_AUTOMATION_FAIL '+error.message}};
+</script></html>

@@ -24,19 +24,39 @@ final class GpWarehouseOperations
     }
 
     /** Read daily totals or the serials for one day and model from recorded inbound movements. */
-    public function receipts(array $movements, ?string $day, ?string $model): array
+    public function receipts(array $movements, ?string $day, ?string $model, array $inventory = [], array $cartons = []): array
     {
         $totals = [];
         $serials = [];
+        $serialDetails = [];
+        $suppliers = [];
+        $cartonSuppliers = [];
+        foreach ($cartons as $carton) $cartonSuppliers[(int)($carton['id'] ?? 0)] = trim((string)($carton['supplier'] ?? ''));
+        $serialSuppliers = [];
+        foreach ($inventory as $row) {
+            $supplier = trim((string)($row['supplier'] ?? ''));
+            if ($supplier === '') $supplier = $cartonSuppliers[(int)($row['carton_id'] ?? 0)] ?? '';
+            if ($supplier !== '') $serialSuppliers[(string)($row['product'] ?? '')."\0".strtoupper((string)($row['serial'] ?? ''))][$supplier] = true;
+        }
         foreach ($movements as $movement) {
             if ((int)($movement['to_warehouse_id'] ?? 0) !== self::WHOLESALE
                 || (int)($movement['from_warehouse_id'] ?? 0) === self::WHOLESALE) continue;
             $date = substr((string)($movement['created_at'] ?? ''), 0, 10);
             $product = (string)($movement['product'] ?? '');
             if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) || $product === '') continue;
+            $recorded = trim((string)($movement['supplier'] ?? ''));
+            if ($recorded !== '') $suppliers[$date][$product][$recorded] = true;
+            $details = [];
+            foreach ($movement['serials'] ?? [] as $serial) {
+                $names = $recorded !== '' ? [$recorded] : array_keys($serialSuppliers[$product."\0".strtoupper((string)$serial)] ?? []);
+                sort($names, SORT_STRING);
+                foreach ($names as $name) $suppliers[$date][$product][$name] = true;
+                $details[] = ['serial'=>(string)$serial, 'suppliers'=>$names];
+            }
             if ($day !== null) {
                 if ($date === $day && $model === $product) {
                     foreach ($movement['serials'] ?? [] as $serial) $serials[] = (string)$serial;
+                    foreach ($details as $detail) $serialDetails[] = $detail;
                 }
                 continue;
             }
@@ -47,10 +67,14 @@ final class GpWarehouseOperations
         foreach ($totals as $date => $products) {
             uksort($products, 'strnatcasecmp');
             $rows = [];
-            foreach ($products as $product => $quantity) $rows[] = ['product' => (string)$product, 'quantity' => $quantity];
+            foreach ($products as $product => $quantity) {
+                $names = array_keys($suppliers[$date][$product] ?? []);
+                sort($names, SORT_STRING);
+                $rows[] = ['product' => (string)$product, 'quantity' => $quantity, 'suppliers'=>$names];
+            }
             $days[] = ['day' => $date, 'models' => $rows];
         }
-        return $day === null ? ['days' => $days] : ['serials' => $serials];
+        return $day === null ? ['days' => $days] : ['serials' => $serials, 'serial_details'=>$serialDetails];
     }
 
     /** Register a return or an exchange in the caller's single warehouse transaction. */
