@@ -47,7 +47,7 @@ def main():
         'GP_LEDGER_EOD_FREEZE_V1_20261025',
         'gpLedgerStockOnJalaliDay',
         'Asia/Tehran',
-        'rememberLive',
+        'gpWarehouseStockOnJalaliDayKeys',
         'renderWarehouseLedger',
     ):
         if needle not in js:
