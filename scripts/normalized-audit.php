@@ -64,7 +64,13 @@ try {
         $stmt=$pdo->query("SELECT record_json FROM ghadir_inventory_$suffix ORDER BY row_position,record_id");
         while(($raw=$stmt->fetchColumn())!==false) $s[$key][]=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
     }
-    $out['protected_ok']=ghadir_protected_carton_first_mismatch($s)===null;
+    $codes=ghadir_protected_carton_codes();
+    $out['protected_ok']=count(array_unique($codes))===18;
+    foreach($codes as $code){
+        $result=gp_preswitch_allocated_carton_integrity($s,$code);
+        $out['integrity'][$result['kind']]=($out['integrity'][$result['kind']]??0)+1;
+        $out['protected_ok']=$out['protected_ok'] && $result['ok'];
+    }
     foreach(ghadir_protected_carton_report($s) as $ct){
         $kind=$ct['kind'];
         $out['checks'][$kind]=($out['checks'][$kind]??0)+1;
@@ -80,6 +86,9 @@ try {
     }catch(RuntimeException $ex){
         $out['blocked']=preg_match('/^[a-z_]+$/D',$ex->getMessage())?$ex->getMessage():'invalid_plan';
     }
+    $out['storage_guard']=is_file(__DIR__.'/lib/storage.php') && strpos(file_get_contents(__DIR__.'/lib/storage.php'),'retired_warehouse_ids')!==false;
+    $out['tables_engine']=$pdo->query("SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()")->fetchAll(PDO::FETCH_COLUMN);
+    $out['verified_snapshots']=count(glob(dirname(__DIR__).'/gp-private-*/verified.json')?:[]);
     $stage='rollback';
     $pdo->exec('ROLLBACK');
     $stage='private_dir_writable';

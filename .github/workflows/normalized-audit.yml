@@ -1,4 +1,4 @@
-name: Diagnose protected carton discrepancies and I90 movements
+name: Verify normalized stock with the production allocation policy
 on:
   workflow_dispatch:
   push:
@@ -32,7 +32,7 @@ jobs:
           echo "::add-mask::$TOKEN"
           FILE="__gp_wh_audit_${GITHUB_RUN_ID}.php"
           sed "s/__TOKEN__/$TOKEN_HASH/g" scripts/normalized-audit.php > "/tmp/$FILE"
-          for src in lib/protected-cartons.php lib/warehouse-retirement.php; do
+          for src in lib/preswitch-carton-integrity.php lib/protected-cartons.php lib/warehouse-retirement.php; do
             sed '1,2d; /require_once/d' "$src" >> "/tmp/$FILE"
           done
           php -l "/tmp/$FILE"
