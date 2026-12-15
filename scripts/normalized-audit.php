@@ -38,12 +38,23 @@ try {
     $stage='cartons';
     $out['cartons']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_cartons')->fetchColumn();
         $stage='models';
+    $stage='i90';
+    $out['daily']=[];
+    foreach($pdo->query("SELECT record_json FROM ghadir_inventory_movements") as $mv){
+        $m=json_decode($mv["record_json"],true,512,JSON_THROW_ON_ERROR);
+        if(!preg_match('/\bI90\b/i',$m['product']??'')) continue;
+        $date=$m['jdate']??substr($m['created_at']??'',0,10);
+        if(!preg_match('~^(1405/09/2[34]|2026-12-1[45])~',$date)) continue;
+        $k=substr($date,0,10);
+        $delta=((int)(($m['to_warehouse_id']??0)==1)-(int)(($m['from_warehouse_id']??0)==1))*(int)($m['qty']??0);
+        $out['daily'][$k]=($out['daily'][$k]??0)+$delta;
+    }
     $out['i90_groups']=$pdo->query("SELECT warehouse_id,COUNT(*) n FROM $table WHERE warehouse_id IN(1,2) AND UPPER(product) LIKE '%I90%' GROUP BY warehouse_id,product")->fetchAll(PDO::FETCH_ASSOC);
     $out['app_hash']=hash_file('sha256',__DIR__.'/app.html');
     $out['guard']=strpos(file_get_contents(__DIR__.'/index.php'),'retired_warehouse_ids')!==false;
     $stage='snapshot';
-    $out['backup']=privateSnapshot($pdo,(int)$r['revision']);
     $stage='plan';
+    $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY,false);
     foreach(['inventory'=>'serials','cartons'=>'cartons'] as $key=>$suffix){
         $s[$key]=[];
         $stmt=$pdo->query("SELECT record_json FROM ghadir_inventory_$suffix ORDER BY row_position,record_id");
@@ -69,4 +80,4 @@ try {
     $stage='asset';
     $out['asset']=hash_file('sha256',__DIR__.'/assets/warehouse-ledger-eod-freeze-v1.js');
     echo json_encode($out,JSON_THROW_ON_ERROR);
-} catch(Throwable $e){echo json_encode(($out??[])+['stage'=>$stage,'error'=>get_class($e),'code'=>$e->getCode()]);}
+} catch(Throwable $e){echo json_encode(($out??[])+['stage'=>$stage,'error'=>get_class($e),'code'=>$e->getCode(),'driver'=>$e->errorInfo[1]??null]);}
