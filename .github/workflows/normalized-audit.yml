@@ -1,4 +1,4 @@
-name: Preview missing delivery evidence against normalized inventory
+name: Diagnose delivered I90 model labels
 on:
   workflow_dispatch:
   push:

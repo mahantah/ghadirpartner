@@ -110,6 +110,42 @@ try {
         $out['reason']=preg_match('/^[a-z_]+$/D',$ex->getMessage())?$ex->getMessage():'invalid';
     }
     $out['tables_engine']=$pdo->query("SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()")->fetchAll(PDO::FETCH_COLUMN);
+    $probe=$s;
+    $out['orders_checked']=count($targets);
+    foreach($probe['orders'] as &$o){
+        $keys=$targets[(int)$o['id']]??[];
+        if(!$keys) continue;
+        $models=[];
+        foreach($o['items'] as $item) foreach($item['serials']??[] as $sn)
+            $models[gp_integrity_key($sn)]=$item['product']??'';
+        $seen=[];
+        foreach($o['exit_items'] as &$item){
+            $new=[];
+            foreach($item['serials']??[] as $sn){
+                $k=gp_integrity_key($sn);
+                if(!isset($keys[$k])) continue;
+                $new[$models[$k]??'']=true;
+                if(isset($seen[$k])) $out['duplicate_exit']=true;
+                $seen[$k]=true;
+            }
+            if(!$new) continue;
+            $label=static function($p){
+                $n=gp_integrity_product($p);
+                return $n===''?'empty':(preg_match('/i90/i',$n) && mb_strlen($n)<70 && !preg_match('/[0-9]{5}/',$n)?$n:'other');
+            };
+            $a=$label($item['product']??'');
+            $b=$label(array_key_first($new));
+            $out['sku_pairs'][$a.' -> '.$b]=($out['sku_pairs'][$a.' -> '.$b]??0)+count($item['serials']);
+            if(count($new)===1 && count($item['serials'])===(int)$item['qty']) $item['product']=array_key_first($new);
+        }
+        unset($item);
+    }
+    unset($o);
+    foreach($codes as $code){
+        $kind=gp_preswitch_allocated_carton_integrity($probe,$code)['kind'];
+        $out['preview_sku'][$kind]=($out['preview_sku'][$kind]??0)+1;
+    }
+    unset($probe);
     $out['verified_snapshots']=count(glob(dirname(__DIR__).'/gp-private-*/verified.json')?:[]);
     $stage='rollback';
     $pdo->exec('ROLLBACK');
