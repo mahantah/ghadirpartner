@@ -1,6 +1,5 @@
-name: Cross-check retail carton membership by serial, ID and code
+name: Test exact retirement transaction with mandatory rollback
 on:
-  workflow_dispatch:
   push:
     branches: [fix/warehouse-normalized-audit]
     paths: ['.github/workflows/normalized-audit.yml']
@@ -16,7 +15,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
-      - name: Inspect aggregate warehouse health without changing data
+      - name: Verify warehouse transaction
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
@@ -26,12 +25,14 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq lftp
-          php -l scripts/normalized-audit.php
+          php -l scripts/normalized-retire.php
+          php tests/warehouse-retirement.php
+          php tests/preswitch-carton-integrity.php
           TOKEN="$(openssl rand -hex 32)"
           TOKEN_HASH="$(printf %s "$TOKEN" | sha256sum | cut -d" " -f1)"
           echo "::add-mask::$TOKEN"
           FILE="__gp_wh_audit_${GITHUB_RUN_ID}.php"
-          sed "s/__TOKEN__/$TOKEN_HASH/g" scripts/normalized-audit.php > "/tmp/$FILE"
+          sed "s/__TOKEN__/$TOKEN_HASH/g" scripts/normalized-retire.php > "/tmp/$FILE"
           for src in lib/legacy-i90-exit-labels.php lib/legacy-exit-metadata.php lib/preswitch-carton-integrity.php lib/protected-cartons.php lib/warehouse-retirement.php; do
             sed '1,2d; /require_once/d' "$src" >> "/tmp/$FILE"
           done
@@ -59,4 +60,4 @@ jobs:
           bye
           EOF
           curl -fsS --max-time 180 -X POST --data 'inspect=1' -H "X-GP-Reconcile-Token: $TOKEN" "https://ghadirpartner.ir/$FILE" | tee "$RUNNER_TEMP/audit.json" | python3 -m json.tool
-          jq -e '.error == null and .protected_ok == true' "$RUNNER_TEMP/audit.json"
+          jq -e '.error == null and .rollback_verified == true' "$RUNNER_TEMP/audit.json"
