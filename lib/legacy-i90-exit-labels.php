@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /** Build an in-memory proposal only. Require independent agreement for every serial on a line. */
-function gp_preview_exit_labels(array $state, array $codes): array {
+function gp_preview_exit_labels(array $state, array $codes, ?array &$changes=null): array {
     $old='دستگاه کارتخوان i90';
     $new='دستگاه کارتخوان szzt-i90';
     $inventory=[];
@@ -36,6 +36,7 @@ function gp_preview_exit_labels(array $state, array $codes): array {
                    gp_integrity_product($row['product'])!==$new) throw new RuntimeException('inventory_conflict');
                 $covered[$sn]=true;
             }
+            $changes[]=[$idx,$j,$row["product"]];
             $state['orders'][$idx]['exit_items'][$j]['product']=$row['product'];
             $orders[$idx]=true;
             $lines++;
