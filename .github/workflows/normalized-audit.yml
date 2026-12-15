@@ -1,4 +1,4 @@
-name: Check normalized warehouse dependencies
+name: Diagnose protected carton discrepancies and I90 movements
 on:
   workflow_dispatch:
   push:

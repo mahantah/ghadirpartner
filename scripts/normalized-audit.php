@@ -37,7 +37,7 @@ try {
     $out['movements']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_movements')->fetchColumn();
     $stage='cartons';
     $out['cartons']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_cartons')->fetchColumn();
-        $stage='models';
+
     $stage='i90';
     $out['daily']=[];
     foreach($pdo->query("SELECT record_json FROM ghadir_inventory_movements") as $mv){
@@ -47,12 +47,16 @@ try {
         if(!preg_match('~^(1405/09/2[34]|2026-12-1[45])~',$date)) continue;
         $k=substr($date,0,10);
         $delta=((int)(($m['to_warehouse_id']??0)==1)-(int)(($m['from_warehouse_id']??0)==1))*(int)($m['qty']??0);
+        if($k==='2026-12-15' || $k==='1405/09/24'){
+            $out['deltas'][$delta]=($out['deltas'][$delta]??0)+1;
+            $out['by_hour'][substr($m['created_at']??'',11,2)]=($out['by_hour'][substr($m['created_at']??'',11,2)]??0)+$delta;
+        }
         $out['daily'][$k]=($out['daily'][$k]??0)+$delta;
     }
     $out['i90_groups']=$pdo->query("SELECT warehouse_id,COUNT(*) n FROM $table WHERE warehouse_id IN(1,2) AND UPPER(product) LIKE '%I90%' GROUP BY warehouse_id,product")->fetchAll(PDO::FETCH_ASSOC);
     $out['app_hash']=hash_file('sha256',__DIR__.'/app.html');
     $out['guard']=strpos(file_get_contents(__DIR__.'/index.php'),'retired_warehouse_ids')!==false;
-    $stage='snapshot';
+
     $stage='plan';
     $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY,false);
     foreach(['inventory'=>'serials','cartons'=>'cartons'] as $key=>$suffix){
@@ -61,11 +65,18 @@ try {
         while(($raw=$stmt->fetchColumn())!==false) $s[$key][]=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
     }
     $out['protected_ok']=ghadir_protected_carton_first_mismatch($s)===null;
+    foreach(ghadir_protected_carton_report($s) as $ct){
+        $kind=$ct['kind'];
+        $out['checks'][$kind]=($out['checks'][$kind]??0)+1;
+        foreach(['expected','actual','reserved','invalid_links','detached'] as $name)
+            $out['protected_totals'][$name]=($out['protected_totals'][$name]??0)+$ct[$name];
+    }
     $policy=['warehouse_id'=>2,'warehouse_code'=>'TEHRANPARS_RETAIL','preserve_warehouse_id'=>1];
     try{
         $plan=(new GpWarehouseRetirement($policy))->plan($s);
         unset($plan['counts']['by_model']);
-        $out['plan']=$plan['counts'];
+        $out['simulation']=$plan['counts'];
+        $out['protected_unchanged']=ghadir_protected_carton_report($s)===ghadir_protected_carton_report($plan['state']);
     }catch(RuntimeException $ex){
         $out['blocked']=preg_match('/^[a-z_]+$/D',$ex->getMessage())?$ex->getMessage():'invalid_plan';
     }
