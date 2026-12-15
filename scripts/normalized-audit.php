@@ -87,6 +87,28 @@ try {
         $out['blocked']=preg_match('/^[a-z_]+$/D',$ex->getMessage())?$ex->getMessage():'invalid_plan';
     }
     $out['storage_guard']=is_file(__DIR__.'/lib/storage.php') && strpos(file_get_contents(__DIR__.'/lib/storage.php'),'retired_warehouse_ids')!==false;
+    $out['delivered_check']=[];
+    $targets=[];
+    foreach($s['inventory'] as $iv){
+        if(in_array(gp_integrity_key($iv['carton_code']??''),$codes,true)){
+            $targets[(int)$iv['order_id']][gp_integrity_key($iv['serial'])]=1;
+        }
+    }
+    foreach($s['orders'] as $order){
+        $linked=$targets[(int)$order['id']]??[];
+        if(!$linked) continue;
+        $label=($order['status']??'')==='تحویل شد'?'delivered':'other';
+        $out['delivered_check'][$label]=($out['delivered_check'][$label]??0)+count($linked);
+        $out['recorded']=($out['recorded']??0)+count(array_intersect_key($linked,gp_integrity_shipped_serials($order)));
+    }
+    try{
+        $preview=(new LegacyExitMetadata($codes))->reconcile($s);
+        $out['preview']=array_intersect_key($preview,array_flip(['orders','units','changed']));
+        $out['preview']['inventory_unchanged']=$preview['state']['inventory']===$s['inventory'];
+        unset($preview);
+    }catch(RuntimeException $ex){
+        $out['reason']=preg_match('/^[a-z_]+$/D',$ex->getMessage())?$ex->getMessage():'invalid';
+    }
     $out['tables_engine']=$pdo->query("SELECT DISTINCT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()")->fetchAll(PDO::FETCH_COLUMN);
     $out['verified_snapshots']=count(glob(dirname(__DIR__).'/gp-private-*/verified.json')?:[]);
     $stage='rollback';
