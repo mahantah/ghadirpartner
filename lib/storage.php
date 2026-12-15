@@ -14,8 +14,35 @@ function ghadir_storage_driver(): string {
     return 'mysql';
 }
 
+/** Test whether a warehouse is available for new stock operations. */
+function ghadir_warehouse_is_active(array $s, int $id): bool {
+    if (in_array($id, $s['retired_warehouse_ids'] ?? [], true)) return false;
+    foreach ($s['warehouses'] ?? [] as $warehouse) {
+        if ((int)($warehouse['id'] ?? 0) === $id && !empty($warehouse['active'])) return true;
+    }
+    return false;
+}
+
+/** Refuse transactions that would reintroduce retired stock or warehouse records. */
+function ghadir_assert_retired_warehouses(array $s): void {
+    $retired = $s['retired_warehouse_ids'] ?? [];
+    if (!is_array($retired)) throw new RuntimeException('invalid_retirement_state');
+    foreach (['inventory', 'cartons', 'warehouses'] as $collection) {
+        foreach ($s[$collection] ?? [] as $row) {
+            $id = (int)($row[$collection === 'warehouses' ? 'id' : 'warehouse_id'] ?? 0);
+            if (in_array($id, $retired, true)) throw new RuntimeException('retired_warehouse_reintroduced');
+        }
+    }
+}
+
+/** Initialize legacy warehouse metadata without recreating deliberately retired locations. */
 function ghadir_warehouse_prepare_state(array &$s): void {
-    if (!isset($s['warehouses']) || !is_array($s['warehouses']) || count($s['warehouses']) < 2) {
+    $retired = $s['retired_warehouse_ids'] ?? [];
+    if (!is_array($retired)) throw new RuntimeException('invalid_retirement_state');
+    if ($retired && (!isset($s['warehouses']) || !is_array($s['warehouses']))) {
+        throw new RuntimeException('invalid_warehouse_state');
+    }
+    if (!isset($s['warehouses']) || !is_array($s['warehouses']) || (!$retired && count($s['warehouses']) < 2)) {
         $s['warehouses'] = [
             ['id'=>1,'code'=>'WHOLESALE','name'=>'انبار عمده','active'=>true],
             ['id'=>2,'code'=>'TEHRANPARS_RETAIL','name'=>'انبار خرده تهرانپارس','active'=>true],
@@ -290,6 +317,7 @@ function ghadir_mysql_db(bool $write, callable $fn) {
         }
         $r = $fn($s);
         if ($write) {
+            ghadir_assert_retired_warehouses($s);
             $encoded = json_encode($s, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
             if ($encoded === false) throw new RuntimeException('encode failed');
             $checksum = hash('sha256', $encoded);
