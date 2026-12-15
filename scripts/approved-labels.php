@@ -9,6 +9,7 @@ $stage="connect";
 try {
     ini_set('memory_limit','512M');
     $cfg=require __DIR__.'/config.php';$m=$cfg['mysql'];
+    $pdo=new PDO('mysql:host='.($m['host']??'localhost').';port='.($m['port']??3306).';dbname='.$m['database'].';charset=utf8mb4',$m['username'],$m['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
     $stage='backup';
     $out=[];
     if(!glob(dirname(__DIR__).'/gp-private-*/verified.json')) throw new RuntimeException();
