@@ -1,5 +1,6 @@
-name: Retire approved Tehranpars stock at revision 15553
+name: Verify post-retirement inventory and ledger read-only
 on:
+  workflow_dispatch:
   push:
     branches: [fix/warehouse-normalized-audit]
     paths: ['.github/workflows/normalized-audit.yml']
@@ -15,7 +16,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
-      - name: Verify warehouse transaction
+      - name: Inspect aggregate warehouse health without changing data
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
@@ -25,15 +26,13 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq lftp
-          php -l scripts/normalized-retire.php
-          php tests/warehouse-retirement.php
-          php tests/preswitch-carton-integrity.php
+          php -l scripts/normalized-audit.php
           TOKEN="$(openssl rand -hex 32)"
           TOKEN_HASH="$(printf %s "$TOKEN" | sha256sum | cut -d" " -f1)"
           echo "::add-mask::$TOKEN"
           FILE="__gp_wh_audit_${GITHUB_RUN_ID}.php"
-          sed "s/__TOKEN__/$TOKEN_HASH/g" scripts/normalized-retire.php > "/tmp/$FILE"
-          for src in lib/legacy-i90-exit-labels.php lib/legacy-exit-metadata.php lib/preswitch-carton-integrity.php lib/protected-cartons.php lib/warehouse-retirement.php; do
+          sed "s/__TOKEN__/$TOKEN_HASH/g" scripts/normalized-audit.php > "/tmp/$FILE"
+          for src in lib/preswitch-carton-integrity.php lib/protected-cartons.php lib/warehouse-retirement.php; do
             sed '1,2d; /require_once/d' "$src" >> "/tmp/$FILE"
           done
           php -l "/tmp/$FILE"
@@ -60,4 +59,4 @@ jobs:
           bye
           EOF
           curl -fsS --max-time 180 -X POST --data 'inspect=1' -H "X-GP-Reconcile-Token: $TOKEN" "https://ghadirpartner.ir/$FILE" | tee "$RUNNER_TEMP/audit.json" | python3 -m json.tool
-          jq -e '.error == null and .verified == true' "$RUNNER_TEMP/audit.json"
+          jq -e '.error == null and .protected_ok and .retired and .cleared and .guard_installed and .checksum and .ledger and .retail_cartons == 0' "$RUNNER_TEMP/audit.json"
