@@ -147,6 +147,16 @@ try {
     $out['opcache']=[function_exists('opcache_invalidate'),ini_get('opcache.validate_timestamps')];
     $out['file_mode']=decoct(fileperms(__DIR__.'/lib/storage.php')&0777);
     $out['orders_ok']=($s['orders']===$plan['state']['orders']);
+    $sql=strtolower($tr['ACTION_STATEMENT']);
+    foreach(['signal','insert ','delete ','update ','old.','new.','json_set','json_remove','inventory','warehouses','warehouse_id','serials','cartons','movement','retired','call ','count('] as $kw) $out['trigger_ops'][$kw]=substr_count($sql,$kw);
+    $w=file_get_contents(__DIR__.'/lib/warehouse-storage.php');
+    preg_match_all('/function\s+(\w+)\s*\(/',$w,$names);
+    $out['warehouse_functions']=implode(',',array_slice($names[1],0,40));
+    foreach(['row_position','warehouse_id','ghadir_inventory_serials','DELETE FROM','TEHRANPARS_RETAIL','warehouses','ghadir_warehouse_prepare_state','UPDATE ghadir_state'] as $kw)
+        $out['persistence'][$kw]=substr_count($w,$kw);
+    $out['stage_parse']=defined('TOKEN_PARSE');
+    $out['shapes']=[];
+    foreach(['serials','cartons'] as $suffix) $out['shapes'][$suffix]=$pdo->query("SELECT SUM(record_id=JSON_VALUE(record_json,'$.id')),COUNT(*),SUM(warehouse_id=JSON_VALUE(record_json,'$.warehouse_id')) FROM ghadir_inventory_$suffix")->fetch(PDO::FETCH_NUM);
     $stage='rollback';
     $pdo->exec('ROLLBACK');
     $stage='private_dir_writable';

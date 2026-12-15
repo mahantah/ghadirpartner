@@ -1,4 +1,4 @@
-name: Verify warehouse storage trigger scope and guard compatibility
+name: Verify MariaDB state trigger and warehouse mapping
 on:
   workflow_dispatch:
   push:
