@@ -1005,6 +1005,9 @@ jobs:
           set -euo pipefail
           node --check assets/warehouse-ui-refine-v53438.js
           node tests/warehouse-ledger-anchor.js
+          php -l lib/warehouse-retirement.php
+          php -l scripts/retire-warehouse.php
+          php tests/warehouse-retirement.php
           grep -Fq 'GP_LEDGER_CURRENT_ANCHOR_V2_20261017' assets/warehouse-ui-refine-v53438.js
           grep -Fq 'gpRewriteLedgerGridToCurrent' assets/warehouse-ui-refine-v53438.js
           grep -Fq 'gpHydrateCartonSerialsFromInventory' assets/warehouse-ui-refine-v53438.js
