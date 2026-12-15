@@ -132,8 +132,20 @@ GUARD;
         $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY,true);
     }
     $out['readback']=true;
-    $pdo->rollBack();
-    $out['rollback_verified']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_serials WHERE warehouse_id=2')->fetchColumn()===73 && (int)$pdo->query('SELECT revision FROM ghadir_state WHERE id=1')->fetchColumn()===15553;
+    $stage='install_guard';
+    $tmp=$path.'.'.bin2hex(random_bytes(10)).'.php';
+    if(file_put_contents($tmp,$body)!==strlen($body) || !chmod($tmp,0644) || hash_file('sha256',$tmp)!==hash('sha256',$body)
+       || hash_file('sha256',$path)!==hash_file('sha256',$dir.'/storage.php') || !rename($tmp,$path)) throw new RuntimeException();
+    if(function_exists('opcache_invalidate')) @opcache_invalidate($path,true);
+    if(hash_file('sha256',$path)!==hash('sha256',$body)) throw new RuntimeException();
+    $stage='commit';
+    $pdo->commit();
+    $stage='post';
+    $out['revision']=(int)$pdo->query('SELECT revision FROM ghadir_state WHERE id=1')->fetchColumn();
+    $out['stock']=$pdo->query("SELECT warehouse_id,COUNT(*),SUM(UPPER(product) LIKE '%I90%') FROM ghadir_inventory_serials GROUP BY warehouse_id")->fetchAll(PDO::FETCH_NUM);
+    $out['verified']=$out['revision']===15554 && $pdo->query('SELECT state_json FROM ghadir_state WHERE id=1')->fetchColumn()===$encoded &&
+       (int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_serials WHERE warehouse_id=2')->fetchColumn()===0 &&
+       (int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_serials WHERE warehouse_id=1')->fetchColumn()===4578;
     echo json_encode($out);
 } catch(Throwable $e){
     if(isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();

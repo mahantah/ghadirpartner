@@ -1,4 +1,4 @@
-name: Test exact retirement transaction with mandatory rollback
+name: Retire approved Tehranpars stock at revision 15553
 on:
   push:
     branches: [fix/warehouse-normalized-audit]
@@ -60,4 +60,4 @@ jobs:
           bye
           EOF
           curl -fsS --max-time 180 -X POST --data 'inspect=1' -H "X-GP-Reconcile-Token: $TOKEN" "https://ghadirpartner.ir/$FILE" | tee "$RUNNER_TEMP/audit.json" | python3 -m json.tool
-          jq -e '.error == null and .rollback_verified == true' "$RUNNER_TEMP/audit.json"
+          jq -e '.error == null and .verified == true' "$RUNNER_TEMP/audit.json"
