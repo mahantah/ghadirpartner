@@ -155,6 +155,20 @@ try {
     foreach(['row_position','warehouse_id','ghadir_inventory_serials','DELETE FROM','TEHRANPARS_RETAIL','warehouses','ghadir_warehouse_prepare_state','UPDATE ghadir_state'] as $kw)
         $out['persistence'][$kw]=substr_count($w,$kw);
     $out['stage_parse']=defined('TOKEN_PARSE');
+    $out['link_audit']=[];
+    $byId=[];$byCode=[];$bySn=[];
+    foreach($s['cartons'] as $ct){
+        $byId[(int)$ct['id']]=$ct;
+        $byCode[gp_integrity_key($ct['code'])]=(int)$ct['id'];
+        foreach($ct['serials']??[] as $sn) $bySn[gp_integrity_key($sn)][]=(int)$ct['id'];
+    }
+    foreach($s['inventory'] as $row) if((int)$row['warehouse_id']===2){
+        $id=(int)($row['carton_id']??0);
+        $code=gp_integrity_key($row['carton_code']??'');
+        $refs=$bySn[gp_integrity_key($row['serial'])]??[];
+        $kind=(!$id && !$code && !$refs)?'loose':((isset($byId[$id]) && (!$code || ($byCode[$code]??-1)===$id) && $refs===[$id])?'matched':'other');
+        $out['link_audit'][$kind]=($out['link_audit'][$kind]??0)+1;
+    }
     foreach($s as $key=>$v){
         if(!preg_match('/^[a-z_]*(split|storage|schema|warehouse|serial|inventory|carton)[a-z_]*$/i',$key) || in_array($key,['inventory','cartons'],true)) continue;
         $out['meta'][$key]=is_array($v)?array_values(array_filter(array_keys($v),'is_string')):gettype($v);

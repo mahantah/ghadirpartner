@@ -1,4 +1,4 @@
-name: Confirm split inventory metadata and mixed carton counts
+name: Cross-check retail carton membership by serial, ID and code
 on:
   workflow_dispatch:
   push:
