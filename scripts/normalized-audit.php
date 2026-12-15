@@ -131,6 +131,22 @@ try {
     $out['changed_carton_allocations']=0;
     foreach($s['cartons'] as $idx=>$ct) if($ct!==$plan['state']['cartons'][$idx] && (!empty($ct['order_id'])||!empty($ct['order_number']))) $out['changed_carton_allocations']++;
     $out['columns']=$pdo->query('SHOW INDEX FROM ghadir_inventory_serials')->fetchAll(PDO::FETCH_COLUMN,4);
+    foreach($pdo->query('SELECT EVENT_OBJECT_TABLE,ACTION_TIMING,EVENT_MANIPULATION,ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()') as $tr){
+        $out['trigger']=[$tr["EVENT_OBJECT_TABLE"],$tr["ACTION_TIMING"],$tr["EVENT_MANIPULATION"],stripos($tr["ACTION_STATEMENT"],'inventory')!==false,stripos($tr["ACTION_STATEMENT"],'warehouse')!==false];
+    }
+    $out['position']=$pdo->query("SELECT min(row_position),max(row_position),count(distinct row_position),count(distinct record_id) FROM ghadir_inventory_serials")->fetch(PDO::FETCH_NUM);
+    $out['post_protected']=true;
+    foreach($codes as $code) if(!gp_preswitch_allocated_carton_integrity($plan['state'],$code)['ok']) $out['post_protected']=false;
+    $out['stock_references']=0;
+    foreach($plan['state']['cartons'] as $ct) if((int)($ct['warehouse_id']??0)===2) $out['stock_references']++;
+    $out['guards']=[];
+    foreach(['$r = $fn($s);','function ghadir_mysql_db','count($s[\'warehouses\']) < 2','ghadir_warehouse_prepare_state($s);','function ghadir_db(bool $write, callable $fn) {','ghadir_mysql_db(','ghadir_inventory','gp_inventory','inventory_store','inventory_vault','normalized','require_once','ghadir_warehouse_prepare_state(','warehouse_id\']??0','TEHRANPARS','تهرانپارس'] as $key)
+        $out['guards'][]=substr_count($storage,$key).':'.substr_count($index,$key);
+    preg_match_all('/[a-zA-Z0-9_-]+\.php/',$storage,$matches);
+    $out['dependencies']=array_values(array_unique($matches[0]));
+    $out['opcache']=[function_exists('opcache_invalidate'),ini_get('opcache.validate_timestamps')];
+    $out['file_mode']=decoct(fileperms(__DIR__.'/lib/storage.php')&0777);
+    $out['orders_ok']=($s['orders']===$plan['state']['orders']);
     $stage='rollback';
     $pdo->exec('ROLLBACK');
     $stage='private_dir_writable';
