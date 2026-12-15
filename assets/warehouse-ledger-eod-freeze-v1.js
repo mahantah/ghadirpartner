@@ -4,8 +4,6 @@
   if (window.__gpLedgerEodFreezeV1) return;
   window.__gpLedgerEodFreezeV1 = true;
 
-  var STORE = 'gp-ledger-eod-v1';
-
   function pad(n) { return String(n).padStart(2, '0'); }
 
   function todayJalali() {
@@ -44,42 +42,21 @@
     return q;
   }
 
-  function loadFreeze() {
-    try { return JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { return {}; }
-  }
-
-  function saveFreeze(map) {
-    try { localStorage.setItem(STORE, JSON.stringify(map)); } catch (e) {}
-  }
-
-  function freezeKey(wid, product, day) {
-    return String(wid) + '|' + String(product) + '|' + String(day);
-  }
-
-  function rememberLive(wid, product, day, qty) {
-    var map = loadFreeze();
-    map[freezeKey(wid, product, day)] = { qty: Number(qty) || 0, at: Date.now() };
-    var cutoff = Date.now() - 120 * 86400000;
-    Object.keys(map).forEach(function (k) {
-      if (!map[k] || Number(map[k].at || 0) < cutoff) delete map[k];
-    });
-    saveFreeze(map);
-  }
-
-  function frozenQty(wid, product, day) {
-    var row = loadFreeze()[freezeKey(wid, product, day)];
-    return row && typeof row.qty === 'number' ? row.qty : null;
-  }
-
+  /**
+   * Reconstruct the closing balance from the same family keys as the live grid.
+   * A browser's last observation is not an authoritative closing balance.
+   */
   function stockOnJalaliDay(state, wid, product, jday, today) {
-    var live = currentQty(state, wid, product);
-    if (String(jday) === String(today)) {
-      rememberLive(wid, product, today, live);
-      return live;
+    if (typeof window.gpWarehouseLedgerRows === 'function' &&
+        typeof window.gpWarehouseStockOnJalaliDayKeys === 'function') {
+      var row = window.gpWarehouseLedgerRows(state, Number(wid)).find(function (entry) {
+        return entry.product === product || entry.keys.indexOf(product) !== -1;
+      });
+      if (row) {
+        return window.gpWarehouseStockOnJalaliDayKeys(state, Number(wid), row.keys, jday, today);
+      }
     }
-    var snap = frozenQty(wid, product, jday);
-    if (snap !== null) return snap;
-    var q = live;
+    var q = currentQty(state, wid, product);
     (state.movements || []).forEach(function (mv) {
       if (String(mv.product || '') !== String(product || '')) return;
       var md = movementJalali(mv);
@@ -96,6 +73,9 @@
     window.WAREHOUSE_STATE = state || window.WAREHOUSE_STATE;
     var wrap = document.getElementById('warehouseLedgerWrap');
     if (!state || !wrap) return;
+    // Never overwrite grouped rows with single-SKU counts before the family helper loads.
+    if (typeof window.gpWarehouseLedgerRows !== 'function' ||
+        typeof window.gpWarehouseStockOnJalaliDayKeys !== 'function') return;
     var table = wrap.querySelector('table');
     if (!table) return;
     var monthEl = document.getElementById('warehouseLedgerMonth');
@@ -120,6 +100,7 @@
           td.classList.add('future-cell');
           continue;
         }
+        if (td.classList.contains('before-activation')) continue;
         var val = stockOnJalaliDay(state, wid, product, jdate, today);
         td.textContent = Number(val).toLocaleString('fa-IR');
         td.classList.toggle('today-cell', jdate === today);
