@@ -86,10 +86,14 @@
     var days = (typeof whMonthDays === 'function') ? whMonthDays(jy, jm) : 31;
     var today = todayJalali();
     var wid = Number(window.WAREHOUSE_LEDGER_ID || window.WAREHOUSE_SELECTED || 1);
+    var rows = new Map(window.gpWarehouseLedgerRows(state, wid).map(function (row) {
+      return [row.product, row.keys];
+    }));
     table.querySelectorAll('tbody tr').forEach(function (tr) {
       var nameCell = tr.querySelector('.model-cell, .model-col') || tr.cells[0];
       var product = String(nameCell && nameCell.textContent || '').trim();
-      if (!product) return;
+      var keys = rows.get(product);
+      if (!keys) return;
       var cells = tr.querySelectorAll('td');
       for (var day = 1; day <= days; day++) {
         var td = cells[day];
@@ -101,7 +105,7 @@
           continue;
         }
         if (td.classList.contains('before-activation')) continue;
-        var val = stockOnJalaliDay(state, wid, product, jdate, today);
+        var val = window.gpWarehouseStockOnJalaliDayKeys(state, wid, keys, jdate, today);
         td.textContent = Number(val).toLocaleString('fa-IR');
         td.classList.toggle('today-cell', jdate === today);
         td.classList.toggle('zero', val === 0);
