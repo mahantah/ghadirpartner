@@ -1,4 +1,4 @@
-name: Diagnose delivered I90 model labels
+name: Validate all serials on affected I90 shipment lines
 on:
   workflow_dispatch:
   push:
@@ -32,7 +32,7 @@ jobs:
           echo "::add-mask::$TOKEN"
           FILE="__gp_wh_audit_${GITHUB_RUN_ID}.php"
           sed "s/__TOKEN__/$TOKEN_HASH/g" scripts/normalized-audit.php > "/tmp/$FILE"
-          for src in lib/legacy-exit-metadata.php lib/preswitch-carton-integrity.php lib/protected-cartons.php lib/warehouse-retirement.php; do
+          for src in lib/legacy-i90-exit-labels.php lib/legacy-exit-metadata.php lib/preswitch-carton-integrity.php lib/protected-cartons.php lib/warehouse-retirement.php; do
             sed '1,2d; /require_once/d' "$src" >> "/tmp/$FILE"
           done
           php -l "/tmp/$FILE"
