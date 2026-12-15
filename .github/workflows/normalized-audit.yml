@@ -1,4 +1,4 @@
-name: Normalized warehouse read-only audit
+name: Private snapshot and warehouse audit
 on:
   workflow_dispatch:
   push:
@@ -24,6 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
           sudo apt-get install -y -qq lftp
           php -l scripts/normalized-audit.php
           TOKEN="$(openssl rand -hex 32)"
@@ -31,6 +32,9 @@ jobs:
           echo "::add-mask::$TOKEN"
           FILE="__gp_wh_audit_${GITHUB_RUN_ID}.php"
           sed "s/__TOKEN__/$TOKEN_HASH/g" scripts/normalized-audit.php > "/tmp/$FILE"
+          for src in scripts/private-warehouse-snapshot.php lib/protected-cartons.php lib/warehouse-retirement.php; do
+            sed '1,2d; /require_once/d' "$src" >> "/tmp/$FILE"
+          done
           php -l "/tmp/$FILE"
           cleanup(){
             lftp <<EOF || true
@@ -54,4 +58,4 @@ jobs:
           put "/tmp/$FILE" -o "/$FILE"
           bye
           EOF
-          curl -fsS --max-time 80 -X POST --data 'inspect=1' -H "X-GP-Reconcile-Token: $TOKEN" "https://ghadirpartner.ir/$FILE" | python3 -m json.tool
+          curl -fsS --max-time 180 -X POST --data 'inspect=1' -H "X-GP-Reconcile-Token: $TOKEN" "https://ghadirpartner.ir/$FILE" | python3 -m json.tool

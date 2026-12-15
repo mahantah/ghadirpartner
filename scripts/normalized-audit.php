@@ -7,6 +7,7 @@ header('Cache-Control: no-store');
 if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !hash_equals('__TOKEN__',hash('sha256',(string)($_SERVER['HTTP_X_GP_RECONCILE_TOKEN']??'')))) {http_response_code(403);exit('{"ok":false}');}
 $stage="connect";
 try {
+    ini_set('memory_limit','512M');
     $cfg=require __DIR__.'/config.php';$m=$cfg['mysql'];
     $pdo=new PDO('mysql:host='.($m['host']??'localhost').';port='.($m['port']??3306).';dbname='.$m['database'].';charset=utf8mb4',$m['username'],$m['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
     $pdo->exec('START TRANSACTION READ ONLY');
@@ -36,6 +37,27 @@ try {
     $out['movements']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_movements')->fetchColumn();
     $stage='cartons';
     $out['cartons']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_cartons')->fetchColumn();
+        $stage='models';
+    $out['i90_groups']=$pdo->query("SELECT warehouse_id,COUNT(*) n FROM $table WHERE warehouse_id IN(1,2) AND UPPER(product) LIKE '%I90%' GROUP BY warehouse_id,product")->fetchAll(PDO::FETCH_ASSOC);
+    $out['app_hash']=hash_file('sha256',__DIR__.'/app.html');
+    $out['guard']=strpos(file_get_contents(__DIR__.'/index.php'),'retired_warehouse_ids')!==false;
+    $stage='snapshot';
+    $out['backup']=privateSnapshot($pdo,(int)$r['revision']);
+    $stage='plan';
+    foreach(['inventory'=>'serials','cartons'=>'cartons'] as $key=>$suffix){
+        $s[$key]=[];
+        $stmt=$pdo->query("SELECT record_json FROM ghadir_inventory_$suffix ORDER BY row_position,record_id");
+        while(($raw=$stmt->fetchColumn())!==false) $s[$key][]=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+    }
+    $out['protected_ok']=ghadir_protected_carton_first_mismatch($s)===null;
+    $policy=['warehouse_id'=>2,'warehouse_code'=>'TEHRANPARS_RETAIL','preserve_warehouse_id'=>1];
+    try{
+        $plan=(new GpWarehouseRetirement($policy))->plan($s);
+        unset($plan['counts']['by_model']);
+        $out['plan']=$plan['counts'];
+    }catch(RuntimeException $ex){
+        $out['blocked']=preg_match('/^[a-z_]+$/D',$ex->getMessage())?$ex->getMessage():'invalid_plan';
+    }
     $stage='rollback';
     $pdo->exec('ROLLBACK');
     $stage='private_dir_writable';
@@ -47,4 +69,4 @@ try {
     $stage='asset';
     $out['asset']=hash_file('sha256',__DIR__.'/assets/warehouse-ledger-eod-freeze-v1.js');
     echo json_encode($out,JSON_THROW_ON_ERROR);
-} catch(Throwable $e){echo json_encode(['stage'=>$stage,'error'=>get_class($e),'code'=>$e->getCode()]);}
+} catch(Throwable $e){echo json_encode(($out??[])+['stage'=>$stage,'error'=>get_class($e),'code'=>$e->getCode()]);}
