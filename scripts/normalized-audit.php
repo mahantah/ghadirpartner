@@ -116,6 +116,21 @@ try {
         $out['proposal_blocked']=preg_match('/^[a-z_]+$/D',$e->getMessage())?$e->getMessage():'invalid';
     }
     $out['verified_snapshots']=count(glob(dirname(__DIR__).'/gp-private-*/verified.json')?:[]);
+    $storage=file_get_contents(__DIR__.'/lib/storage.php');
+    $index=file_get_contents(__DIR__.'/index.php');
+    foreach(['count($s[\'warehouses\']) < 2','count($s[\'warehouses\'])<2','function ghadir_db(','$r = $fn($s);','$fn($s)','if ($write) {','ghadir_state_prepare($s);','function ghadir_warehouse_prepare_state(array &$s): void {','function ghadir_state_prepare(array &$s): void {','UPDATE ghadir_state','ghadir_inventory_','[1, 2]','[1,2]','TEHRANPARS_RETAIL'] as $needle)
+        $out['anchors'][]=[substr_count($storage,$needle),substr_count($index,$needle)];
+    foreach(['storage'=>$storage,'index'=>$index] as $key=>$src){
+        preg_match_all('/function\s+(\w*(?:warehouse|inventory|storage|db|state)\w*)\s*\(/i',$src,$f);
+        $out['functions'][$key]=implode(',',array_slice($f[1],0,45));
+    }
+    $out['lib_files']=array_values(array_map('basename',glob(__DIR__.'/lib/*inventory*.php')?:[]));
+    $out['triggers']=(int)$pdo->query('SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()')->fetchColumn();
+    $out['carton_links']=0;
+    foreach($s['inventory'] as $row) if((int)($row['warehouse_id']??0)===2 && (!empty($row['order_number'])||!empty($row['order_id']))) $out['carton_links']++;
+    $out['changed_carton_allocations']=0;
+    foreach($s['cartons'] as $idx=>$ct) if($ct!==$plan['state']['cartons'][$idx] && (!empty($ct['order_id'])||!empty($ct['order_number']))) $out['changed_carton_allocations']++;
+    $out['columns']=$pdo->query('SHOW INDEX FROM ghadir_inventory_serials')->fetchAll(PDO::FETCH_COLUMN,4);
     $stage='rollback';
     $pdo->exec('ROLLBACK');
     $stage='private_dir_writable';
