@@ -126,3 +126,33 @@ console.log('warehouse ledger anchor and serial hydrate OK');
   if(rows.length!==1||rows[0]!=='I90-REAL-A') throw new Error('stale carton.serials inflated serial list');
 }
 if(!src.includes('balance_ok:physical===fr+rs')) throw new Error('stock balance must verify physical vs free+reserved');
+
+/* Execute the actual overlay and family calculation together, not copies. */
+{
+  const vm = require('vm');
+  const assert = require('assert/strict');
+  const overlay = fs.readFileSync(require('path').join(__dirname, '..', 'assets', 'warehouse-ledger-eod-freeze-v1.js'), 'utf8');
+  const start = src.indexOf('function gpWarehouseLedgerFamilyKey(');
+  const end = src.indexOf('function installWarehouseLedgerCurrentAnchor(', start);
+  assert.ok(start >= 0 && end > start);
+  const sandbox = {
+    window: {},
+    warehouseProductOrder: () => 0,
+    setTimeout: () => 0,
+    localStorage: {getItem: () => '{"1|دستگاه کارتخوان I90|1405/09/23":{"qty":373}}', setItem: () => { throw Error('browser cache must not be written'); }}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(src.slice(start, end), sandbox);
+  vm.runInContext(overlay, sandbox);
+  const current = {current: {1: {'دستگاه کارتخوان I90': 373, I90: 20}, 2: {I90: 99}}, products: [{name: 'دستگاه کارتخوان I90'}], baseline: [], movements: [
+    {product: 'I90', qty: 10, from_warehouse_id: 1, to_warehouse_id: 0, jdate: '1405/09/24'},
+    {product: 'I90', qty: 99, from_warehouse_id: 2, to_warehouse_id: 0, jdate: '1405/09/24'}
+  ]};
+  const stock = sandbox.window.gpLedgerStockOnJalaliDay;
+  assert.equal(stock(current, 1, 'دستگاه کارتخوان I90', '1405/09/23', '1405/09/24'), 403);
+  assert.equal(stock(current, 1, 'دستگاه کارتخوان I90', '1405/09/24', '1405/09/24'), 393);
+  current.current[1].I90 = 15;
+  current.movements.push({product: 'I90', qty: 5, from_warehouse_id: 1, to_warehouse_id: 0, jdate: '1405/09/24'});
+  assert.equal(stock(current, 1, 'دستگاه کارتخوان I90', '1405/09/23', '1405/09/24'), 403);
+  assert.ok(!overlay.includes('localStorage'));
+}
