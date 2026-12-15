@@ -155,6 +155,20 @@ try {
     foreach(['row_position','warehouse_id','ghadir_inventory_serials','DELETE FROM','TEHRANPARS_RETAIL','warehouses','ghadir_warehouse_prepare_state','UPDATE ghadir_state'] as $kw)
         $out['persistence'][$kw]=substr_count($w,$kw);
     $out['stage_parse']=defined('TOKEN_PARSE');
+    foreach($s as $key=>$v){
+        if(!preg_match('/^[a-z_]*(split|storage|schema|warehouse|serial|inventory|carton)[a-z_]*$/i',$key) || in_array($key,['inventory','cartons'],true)) continue;
+        $out['meta'][$key]=is_array($v)?array_values(array_filter(array_keys($v),'is_string')):gettype($v);
+    }
+    preg_match_all('/(?:class\s+\w+|(?:public |private |static )+function\s+(?:persist|create|snapshot|hydrate|isSplit|reconcile)\([^)]*\))/',$w,$sig);
+    $out['api']=$sig[0];
+    foreach(['serials','cartons','movements'] as $suffix) {
+        $out['remaining'][$suffix]=$pdo->query("SELECT warehouse_id,COUNT(*) n FROM ghadir_inventory_$suffix GROUP BY warehouse_id LIMIT 6")->fetchAll(PDO::FETCH_NUM);
+    }
+    $out['carton_counts']=[];
+    foreach($s['cartons'] as $i=>$ct) if($ct!==$plan['state']['cartons'][$i]){
+        $new=$plan['state']['cartons'][$i];
+        $out['carton_counts'][]=[count($ct['serials']??[]),count($new['serials']),$new['warehouse_id']];
+    }
     $out['shapes']=[];
     foreach(['serials','cartons'] as $suffix) $out['shapes'][$suffix]=$pdo->query("SELECT SUM(record_id=JSON_VALUE(record_json,'$.id')),COUNT(*),SUM(warehouse_id=JSON_VALUE(record_json,'$.warehouse_id')) FROM ghadir_inventory_$suffix")->fetch(PDO::FETCH_NUM);
     $stage='rollback';

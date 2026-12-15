@@ -1,4 +1,4 @@
-name: Verify MariaDB state trigger and warehouse mapping
+name: Confirm split inventory metadata and mixed carton counts
 on:
   workflow_dispatch:
   push:
