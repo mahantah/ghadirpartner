@@ -1,0 +1,37 @@
+name: Product photo controls
+on:
+  pull_request:
+    paths: ['**/*product-photos*']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-product-photos.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          node --check assets/product-photos.js
+          python3 -m py_compile scripts/release-product-photos.py
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp"/{assets/native-banners,storage,lib,tests}
+          cp lib/product-photos.php "$tmp/lib/"
+          cp tests/product-photos.php "$tmp/tests/"
+          touch "$tmp/assets/native-banners/$(printf 'a%.0s' {1..64}).png"
+          touch "$tmp/fixture-only"
+          php "$tmp/tests/product-photos.php"
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: ghadirpartner-production-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/release-product-photos.py
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
