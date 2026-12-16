@@ -1,0 +1,19 @@
+name: Combined cheque settlement
+on:
+  pull_request:
+    paths: ['**/*combined-cheque*', 'lib/credit-checkout.php', 'lib/native-order-flow.php']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-combined-cheque.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          php tests/combined-cheque.php
+          php tests/credit-wallet.php
+          php tests/native-order-flow.php
+          python3 -m py_compile scripts/release-combined-cheque.py
