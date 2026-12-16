@@ -99,9 +99,14 @@ class OrderIntakeRelease:
             try:
                 for name in [*dependencies, *entries]:
                     content = (staged / name).read_bytes()
-                    if backups[name] is not None and backups[name].replace(b'\r\n', b'\n') == content.replace(b'\r\n', b'\n'):
+                    if backups[name] is not None and backups[name].replace(
+                        b"\r\n", b"\n"
+                    ) == content.replace(b"\r\n", b"\n"):
                         continue
-                    if backups[name] is not None and self.client.read(name) != backups[name]:
+                    if (
+                        backups[name] is not None
+                        and self.client.read(name) != backups[name]
+                    ):
                         raise RuntimeError("Live intake source changed")
                     replaced.append(name)
                     self.client.publish(name, content)
