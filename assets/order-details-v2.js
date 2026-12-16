@@ -41,9 +41,23 @@ function gpOdQuickCard(name,title,fields,linkLabel){
   return '<article class="od2-quick-card od2-quick-'+name+'"><h5>'+gpOdEsc(title)+'</h5><dl>'+fields+'</dl>'+
     (linkLabel?'<button type="button" class="od2-quick-link" data-od2-jump="'+name+'">'+gpOdEsc(linkLabel)+' <span aria-hidden="true">←</span></button>':'')+'</article>';
 }
+// Only the delivery snapshot belongs to this order. Never infer a pin from the current profile.
+function gpOdDeliveryMap(snapshot,street,quick=false){
+  const suffix=/\s+نقشه:\s*https:\/\/maps\.google\.com\/\?q=(-?\d{1,3}\.\d{6}),(-?\d{1,3}\.\d{6})\s*$/u;
+  const match=suffix.exec(gpOdText(street))||suffix.exec(snapshot);
+  if(!match||Math.abs(Number(match[1]))>85.051128||Math.abs(Number(match[2]))>180)
+    return {address:snapshot,field:''};
+  const coords=match[1]+','+match[2];
+  const link='<a class="od2-quick-link" href="https://maps.google.com/?q='+coords+
+    '" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">مشاهده موقعیت روی نقشه</a>';
+  const field=quick?'<div class="od2-quick-field"><dt>موقعیت تحویل</dt><dd>'+link+'</dd></div>':
+    gpOdField('موقعیت تحویل',link+'<br><bdi dir="ltr">'+coords.replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d])+'</bdi>',true);
+  return {address:snapshot.replace(suffix,''),field};
+}
 function gpOdQuickHtml(o,c){
   const customer=c&&typeof c==='object'?c:{},address=o.delivery_address&&typeof o.delivery_address==='object'?o.delivery_address:{};
   const snapshot=gpOdText(o.shipping_address)||[address.province,address.city,address.address].map(gpOdText).filter(Boolean).join(' - ');
+  const location=gpOdDeliveryMap(snapshot,address.address,true);
   const current=[customer.province,customer.city,customer.address].map(gpOdText).filter(Boolean).join(' - ');
   const amount=gpOdAmount(o),financial=has('finance');
   const requested=({cash:'نقد',check:'چک',credit:'اعتباری'})[o.requested_payment_method]||gpOdText(o.requested_payment_method_label)||o.requested_payment_method;
@@ -54,7 +68,7 @@ function gpOdQuickHtml(o,c){
       gpOdQuickField(amount.label,amount.value===null?'ثبت نشده':gpOdMoney(amount.value))+
       gpOdQuickField('روش درخواستی',financial?requested:'ویژه واحد مالی'),'مشاهده پرداخت و مدارک')+
     gpOdQuickCard('shipping','ارسال',gpOdQuickField('وضعیت سفارش',o.status)+
-      gpOdQuickField('روش ارسال',o.shipping_type)+gpOdQuickField(snapshot?'نشانی سفارش':'نشانی فعلی پرونده',snapshot||current)+
+      gpOdQuickField('روش ارسال',o.shipping_type)+gpOdQuickField(snapshot?'نشانی سفارش':'نشانی فعلی پرونده',location.address||current)+location.field+
       gpOdQuickField('کد رهگیری مرسوله',o.tracking_code),'مشاهده جزئیات ارسال')+'</div></section>';
 }
 function gpOdPaymentHtml(o){
@@ -96,6 +110,7 @@ function gpOdOverviewHtml(o,c){
 function gpOdShippingHtml(o,c){
   const d=o.delivery_address&&typeof o.delivery_address==='object'?o.delivery_address:{};
   const snapshot=gpOdText(o.shipping_address)||[d.province,d.city,d.address].map(gpOdText).filter(Boolean).join(' - ');
+  const location=gpOdDeliveryMap(snapshot,d.address);
   const current=[c.province,c.city,c.address].map(gpOdText).filter(Boolean).join(' - ');
   const ship=shipHistory(o),panels=gpOdList(o.panels).length?o.panels:(o.psp?[o.psp]:[]);
   // Checkout already stores a Jalali date. Localize its digits without reparsing it.
@@ -103,7 +118,7 @@ function gpOdShippingHtml(o,c){
     ? o.suggested_shipping_date.replace(/[0-9]/g,digit=>Number(digit).toLocaleString('fa-IR'))
     : '';
   return '<div class="od2-grid">'+gpOdCard('نشانی و ارسال',gpOdFields(
-    gpOdField('عنوان نشانی انتخاب‌شده',d.title)+gpOdField(snapshot?'نشانی ثبت‌شده سفارش':'نشانی فعلی پرونده مشتری',snapshot||current)+
+    gpOdField('عنوان نشانی انتخاب‌شده',d.title)+gpOdField(snapshot?'نشانی ثبت‌شده سفارش':'نشانی فعلی پرونده مشتری',location.address||current)+location.field+
     gpOdField('کدپستی سفارش',d.postal_code)+gpOdField('روش ارسال',o.shipping_type)+
     gpOdField('تاریخ پیشنهادی ارسال مشتری',suggestedDate)+
     gpOdField('وضعیت سفارش',o.status)+gpOdField('زمان ارسال',gpOdDate(ship&&ship.at),true)+

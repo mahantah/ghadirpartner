@@ -1,0 +1,42 @@
+name: Release order delivery map
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-order-address-map.yml'
+      - 'scripts/order-address-map.cjs'
+      - 'scripts/release-order-address-map.py'
+      - 'tests/order-address-map.cjs'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-order-address-map.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          node --check assets/order-details-v2.js
+          node tests/order-details-v2.js
+          node tests/order-address-map.cjs
+          python3 -m py_compile scripts/release-order-address-map.py
+  publish:
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    concurrency:
+      group: ghadirpartner-production-web
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+      - name: Patch and verify the approved order details asset
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: python3 scripts/release-order-address-map.py
