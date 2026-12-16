@@ -38,14 +38,22 @@ final class GpCreditCheckout
         if ($method === 'cash' && (isset($previous['credit_checkout']) || $walletAmount > 0)) {
             $cash = (int) $order['estimated_total'] - $walletAmount;
         }
-        if ($agentMixed || isset($previous['credit_checkout']) || $walletAmount > 0 || $method === 'credit' || ($method === 'mixed'
+        // Keep finance-quoted agent revisions on their exact approved split.
+        $customerMixed = $method === 'mixed' && is_int($check) && $check > 0
+            && ($walletAmount > 0 || $credit > 0)
+            && !isset($previous['agent_settlement_review']) && !isset($order['agent_settlement_review']);
+        if ($customerMixed && (($settlement['wallet_amount'] ?? $walletAmount) !== $walletAmount
+            || ($credit > 0 && ($settlement['terms_accepted'] ?? false) !== true))) {
+            throw new DomainException('مبالغ یا تعهد تسویه ترکیبی معتبر نیست.', 422);
+        }
+        if ($customerMixed || $agentMixed || isset($previous['credit_checkout']) || $walletAmount > 0 || $method === 'credit' || ($method === 'mixed'
             && $cash > 0 && $credit > 0 && $check === 0)) {
             $total = (int) $order['estimated_total'];
-            $chequePortion = $agentMixed ? $check : 0;
+            $chequePortion = ($customerMixed || $agentMixed) ? $check : 0;
             if (!is_int($cash) || !is_int($credit) || $cash < 0 || $credit < 0 || $walletAmount < 0
                 || $cash !== $total - $credit - $walletAmount - $chequePortion
-                || (!$agentMixed && $check !== 0) || !in_array($method, ['mixed', 'cash', 'credit'], true)) {
-                throw new DomainException('جمع مبلغ نقدی و اعتباری باید برابر مبلغ نهایی سفارش باشد.', 422);
+                || (!$customerMixed && !$agentMixed && $check !== 0) || !in_array($method, ['mixed', 'cash', 'credit'], true)) {
+                throw new DomainException('جمع مبالغ تسویه باید برابر مبلغ نهایی سفارش باشد.', 422);
             }
             $order['credit_checkout'] = ['cash_required' => $cash, 'credit_reserved' => $credit, 'wallet_reserved' => $walletAmount];
             if ($this->summary($order)['cash_confirmed'] > $cash) {

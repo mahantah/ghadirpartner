@@ -63,6 +63,14 @@ final class GpCustomerOrderFlow
                 if (!is_int($amount) || $amount < 0 || (!$enabled && $amount !== 0)) throw new InvalidArgumentException('مبلغ روش تسویه معتبر نیست');
                 if ($enabled && $amount > 0) ++$active;
             }
+            // Wallet is an independent reserved portion when the other payment is a cheque.
+            if ($method === 'mixed' && ($settlement['check_amount'] ?? 0) > 0) {
+                $wallet = $settlement['wallet_amount'] ?? 0;
+                if (!is_int($wallet) || $wallet < 0 || ($wallet > 0 && ($settlement['wallet_enabled'] ?? false) !== true)) {
+                    throw new InvalidArgumentException('مبلغ کیف پول معتبر نیست');
+                }
+                if ($wallet > 0) ++$active;
+            }
             if ($method === 'mixed' && $active < 2) {
                 throw new InvalidArgumentException('حداقل دو روش تسویه برای حالت ترکیبی الزامی است');
             }
