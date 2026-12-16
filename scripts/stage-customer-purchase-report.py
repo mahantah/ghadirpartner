@@ -749,7 +749,9 @@ class CustomerPurchaseReportStage:
         total = "$total" if partner else "(int)($x['total']??$o['estimated_total']??0)"
         library = "dirname(__DIR__)" if partner else "__DIR__"
         route = router.index("if($p==='/api/customer-order/approve'")
-        end = router.index("\n", route)
+        # A multiline approval handler can already contain the checkout guard.
+        boundary = re.search(r"\n\s*if\s*\(\s*\$p\s*===", router[route + 1:])
+        end = route + 1 + boundary.start() if boundary else router.index("\n", route)
         approval_route = router[route:end]
         if "->assertApproval($o," in approval_route or "->prepareApproval($o," in approval_route:
             return (

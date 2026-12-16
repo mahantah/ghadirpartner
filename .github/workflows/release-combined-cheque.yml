@@ -17,18 +17,3 @@ jobs:
           php tests/credit-wallet.php
           php tests/native-order-flow.php
           python3 -m py_compile scripts/release-combined-cheque.py
-  deploy:
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    environment: production
-    concurrency: ghadirpartner-production-web
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 2
-      - run: python3 scripts/release-combined-cheque.py
-        env:
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}

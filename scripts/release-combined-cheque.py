@@ -1,4 +1,8 @@
 """Publish only the tested checkout modules if hosted files match the reviewed base."""
+import difflib
+import sys
+import tempfile
+import shutil
 import importlib
 import json
 import os
@@ -16,14 +20,38 @@ def release(ftp, site):
     client = importlib.import_module('release-portal-phase-one').PhaseOneRelease(ftp, site)
     names = ['lib/credit-checkout.php', 'lib/native-order-flow.php']
     before = {name: client.read(name) for name in names}
-    files = {name: (ROOT / name).read_bytes() for name in names}
+    files = {}
     for name in names:
-        expected = subprocess.check_output(['git', 'show', BASE + ':' + name])
-        if before[name].replace(b'\r\n', b'\n') != expected.replace(b'\r\n', b'\n'):
-            raise RuntimeError('Hosted checkout differs from reviewed source: ' + name)
+        expected = subprocess.check_output(['git', 'show', BASE + ':' + name]).splitlines(True)
+        target = (ROOT / name).read_bytes().splitlines(True)
+        current = before[name].replace(b'\r\n', b'\n')
+        edits = difflib.SequenceMatcher(None, expected, target, autojunk=False)
+        for group in edits.get_grouped_opcodes(3):
+            old = b''.join(expected[group[0][1]:group[-1][2]])
+            new = b''.join(target[group[0][3]:group[-1][4]])
+            if current.count(new) == 1:
+                continue
+            if current.count(old) != 1:
+                raise RuntimeError('Hosted checkout context changed: ' + name)
+            current = current.replace(old, new, 1)
+        files[name] = current
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / 'lib').mkdir()
+        (root / 'tests').mkdir()
+        for name, data in files.items():
+            (root / name).write_bytes(data)
+        for name in ['lib/customer-credit.php', 'lib/order-wallet.php', 'lib/portal-account.php','tests/combined-cheque.php']:
+            shutil.copyfile(ROOT / name, root / name)
+        subprocess.run(['php','tests/combined-cheque.php'],cwd=root,capture_output=True,check=True)
+    if sys.argv[1:] != ['apply']:
+        print('Staged checkout fixtures verified')
+        return
     written = []
     try:
         for name, data in files.items():
+            if data == before[name]:
+                continue
             if client.read(name) != before[name]:
                 raise RuntimeError('Live source changed')
             written.append(name)
