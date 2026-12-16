@@ -37,14 +37,20 @@ final class GpOrderIntake
         $hour = (int) $now->format('G');
         $enabled = $state['settings']['order_intake_enabled'] ?? $this->policy['default_enabled'];
         if (!is_bool($enabled)) throw new DomainException('وضعیت سفارش‌گیری معتبر نیست.', 409);
-        return ['enabled' => $enabled, 'prices_current' => $hour >= $this->policy['opening_hour'] && $hour < $this->policy['closing_hour'],
+        $withinHours = $hour >= $this->policy['opening_hour'] && $hour < $this->policy['closing_hour'];
+        $boundary = $now->setTime($withinHours ? $this->policy['closing_hour'] : $this->policy['opening_hour'], 0);
+        if ($boundary <= $now) $boundary = $boundary->modify('+1 day');
+        return ['enabled' => $enabled, 'prices_current' => $withinHours, 'open_now' => $enabled && $withinHours,
+            'seconds_to_boundary' => $boundary->getTimestamp() - $now->getTimestamp(),
             'opening_hour' => $this->policy['opening_hour'], 'closing_hour' => $this->policy['closing_hour'],
             'time_zone' => $this->policy['time_zone'], 'server_time' => $now->format(DateTimeInterface::ATOM)];
     }
-    /** Enforce manual closure within the same transaction that would create the order. */
-    public function assertOpen(array $state): void
+    /** Enforce business hours and manual closure within the same transaction that would create the order. */
+    public function assertOpen(array $state, ?DateTimeImmutable $instant = null): void
     {
-        if (!$this->status($state)['enabled']) throw new DomainException('سفارش‌گیری موقتاً بسته است. لطفاً بعداً مراجعه کنید.', 409);
+        $status = $this->status($state, $instant);
+        if (!$status['prices_current']) throw new DomainException('سفارش‌گیری بسته است. ثبت سفارش هر روز از ساعت ۹ تا ۱۸ به وقت تهران امکان‌پذیر است.', 409);
+        if (!$status['enabled']) throw new DomainException('سفارش‌گیری موقتاً بسته است. لطفاً بعداً مراجعه کنید.', 409);
     }
     /** Change only intake settings while the caller owns the database write lock. */
     public function setEnabled(array &$state, bool $enabled, string $actor, string $at): array

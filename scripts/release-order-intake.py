@@ -98,8 +98,15 @@ class OrderIntakeRelease:
             replaced: list[str] = []
             try:
                 for name in [*dependencies, *entries]:
-                    replaced.append(name)
                     content = (staged / name).read_bytes()
+                    original = backups[name]
+                    if original is not None:
+                        normalized = original.replace(b"\r\n", b"\n")
+                        if normalized == content.replace(b"\r\n", b"\n"):
+                            continue
+                        if self.client.read(name) != original:
+                            raise RuntimeError("Live intake source changed")
+                    replaced.append(name)
                     self.client.publish(name, content)
                     if self.client.read(name) != content:
                         raise RuntimeError("Published file verification failed")
