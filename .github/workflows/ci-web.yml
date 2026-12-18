@@ -8,6 +8,8 @@ on:
       - 'tests/**'
       - 'lib/**'
       - 'app.html'
+      - 'config/sales-channels.yaml'
+      - 'config/warehouse-retirement.yaml'
       - 'config/customer-credit*'
       - 'config/order-actions*'
       - 'config/shipping-methods.yaml'
@@ -25,6 +27,8 @@ on:
       - 'tests/**'
       - 'lib/**'
       - 'app.html'
+      - 'config/sales-channels.yaml'
+      - 'config/warehouse-retirement.yaml'
       - 'config/customer-credit*'
       - 'config/order-actions*'
       - 'config/shipping-methods.yaml'
@@ -1008,6 +1012,9 @@ jobs:
           php -l lib/warehouse-retirement.php
           php -l scripts/retire-warehouse.php
           php tests/warehouse-retirement.php
+          php -l lib/sales-channels.php
+          php -l scripts/audit-sales-channels.php
+          php tests/sales-channels.php
           grep -Fq 'GP_LEDGER_CURRENT_ANCHOR_V2_20261017' assets/warehouse-ui-refine-v53438.js
           grep -Fq 'gpRewriteLedgerGridToCurrent' assets/warehouse-ui-refine-v53438.js
           grep -Fq 'gpHydrateCartonSerialsFromInventory' assets/warehouse-ui-refine-v53438.js
