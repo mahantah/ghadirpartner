@@ -1,0 +1,37 @@
+name: Warehouse intake
+on:
+  pull_request:
+    paths: ['**/*warehouse-intake*']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-warehouse-intake.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          node --check assets/warehouse-intake.js
+          node --check assets/warehouse-intake-report.js
+          python3 -m py_compile scripts/release-warehouse-intake.py
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp"/{storage,lib,tests}
+          cp lib/warehouse-intake*.php "$tmp/lib/"
+          cp tests/warehouse-intake.php "$tmp/tests/"
+          touch "$tmp/fixture-only"
+          php "$tmp/tests/warehouse-intake.php"
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: ghadirpartner-production-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/release-warehouse-intake.py
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
