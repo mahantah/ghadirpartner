@@ -1,0 +1,32 @@
+name: Membership company ID
+on:
+  pull_request:
+    paths: ['**/*membership-company*']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-membership-company.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          php -l lib/portal-membership-route.php
+          php tests/portal-membership.php
+          php tests/membership-company.php
+          python3 -m py_compile scripts/release-membership-company.py
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: ghadirpartner-production-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/release-membership-company.py
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
