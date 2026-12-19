@@ -1,16 +1,15 @@
 #gpWarehouseReceipts .gp-receipt-day { border-radius:16px; padding:14px; min-width:0 }
-#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,summary) {
+#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,.gpSerialRow) {
  display:grid!important; grid-template-columns:minmax(0,1fr) 9rem minmax(0,1fr);
  align-items:center; gap:12px; direction:rtl; padding:12px; box-sizing:border-box; width:100%;
 }
 #gpWarehouseReceipts .gpReceiptColumns {background:#eef4f9;color:#102a43;font-weight:700;border-radius:10px}
-#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,summary)>*{min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:right}
-#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,summary)>:nth-child(2){text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
-#gpWarehouseReceipts summary::-webkit-details-marker{display:none}
-#gpWarehouseReceipts summary>span{unicode-bidi:plaintext}
-#gpWarehouseReceipts summary strong{background:#fff2e4;color:#893900;border-radius:12px;padding:4px 0}
-#gpWarehouseReceipts summary small{font-size:.9em}
-#gpWarehouseReceipts summary:hover,#gpWarehouseReceipts details[open] summary{background:#f7fafc}
+#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,.gpSerialRow)>*{min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:right}
+#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,.gpSerialRow)>:nth-child(2){text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+#gpWarehouseReceipts .gpSerialRow>span{unicode-bidi:plaintext}
+#gpWarehouseReceipts .gpSerialRow strong{background:#fff2e4;color:#893900;border-radius:12px;padding:4px 0}
+#gpWarehouseReceipts .gpSerialRow small{font-size:.9em}
+#gpWarehouseReceipts .gpSerialRow:hover{background:#f7fafc}
 #gpWarehouseReceipts>input[type=search]{width:100%;margin:12px 0;box-sizing:border-box}
 body button.gpQtyButton{background:#102a43!important;color:white!important;border-inline-start:5px solid #f58220!important;padding:12px 18px!important;margin-block:8px 14px;grid-column:1/-1;min-height:44px;white-space:normal}
 body button.gpQtyButton[hidden]{display:none!important}
@@ -23,7 +22,23 @@ body button.gpQtyButton[hidden]{display:none!important}
 .gpQtyRow small{grid-column:1/-1}
 @media(max-width:640px){
  #gpWarehouseReceipts .gp-receipt-day{padding:6px}
- #gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,summary){grid-template-columns:minmax(0,1fr) 6.3rem minmax(0,1fr);gap:4px;padding:10px 3px;font-size:12px}
+ #gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,.gpSerialRow){grid-template-columns:minmax(0,1fr) 6.3rem minmax(0,1fr);gap:4px;padding:10px 3px;font-size:12px}
  .gpQtyRow{grid-template-columns:1fr 1fr}
  .gpQtyHead h3{flex-basis:100%}
 }
+
+#gpWarehouseReceipts button.gpSerialRow{background:white;color:#102a43;border:0;border-top:1px solid #e3ebf2;font:inherit;height:auto;cursor:pointer;box-shadow:none}
+#gpWarehouseReceipts button.gpSerialRow:hover{background:#f7fafc}
+#gpWarehouseReceipts .gpSerialRow:focus-visible{outline:2px solid #f58220}
+html:has(#gpReceiptSerialDialog[open]){overflow:hidden}
+#gpReceiptSerialDialog{width:min(640px,94vw);max-height:88vh;max-height:88dvh;box-sizing:border-box;padding:18px;border:0;border-radius:18px;margin:auto;background:white;color:#102a43;overflow:auto}
+#gpReceiptSerialDialog[open]{display:flex;flex-direction:column;gap:10px}
+#gpReceiptSerialDialog::backdrop{background:#102a4388;backdrop-filter:blur(4px)}
+#gpReceiptSerialDialog :is(header,li,footer:not([hidden])){display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#gpReceiptSerialDialog h3{margin:0;flex:1;overflow-wrap:anywhere}
+#gpReceiptSerialDialog input{box-sizing:border-box;width:100%;min-height:42px}
+#gpReceiptSerialDialog ul{overflow:auto;overscroll-behavior:contain;min-height:64px;margin:0;padding:0;list-style:none}
+#gpReceiptSerialDialog li{padding:10px;border-bottom:1px solid #e3ebf2;overflow-wrap:anywhere}
+#gpReceiptSerialDialog li:nth-child(odd){background:#f3f7fa}
+#gpReceiptSerialDialog bdi{font-weight:bold;user-select:all}
+#gpReceiptSerialDialog footer[hidden]{display:none}

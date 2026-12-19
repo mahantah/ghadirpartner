@@ -49,44 +49,92 @@
       }
     }
 
-    /** Load serials on expansion to keep the report summary small. */
     model(day, {product, quantity, suppliers = []}) {
-      const row = create("details");
-      const summary = create("summary");
-      summary.append(create("span", product), create("strong", number(quantity) + " دستگاه"));
-      summary.append(create("small", (suppliers.length ? suppliers.join("، ") : "ثبت نشده")));
-      const body = create("div");
-      row.append(summary, body);
-      let loaded = false;
-      let loading = false;
-      row.addEventListener("toggle", async () => {
-        if (!row.open || loaded || loading) return;
-        loading = true;
-        body.setAttribute("aria-busy", "true");
-        body.textContent = "در حال دریافت سریال‌ها…";
-        try {
-          const query = new URLSearchParams({day, model: product});
-          const {serials, serial_details = []} = await this.request("/api/warehouse/receipts?" + query);
-          const list = create("ul");
-          list.className = "gp-receipt-serials";
-          for (const [index, serial] of serials.entries()) {
-            const item = create("li");
-            const code = create("b", serial); code.dir = "ltr";
-            const details = serial_details[index];
-            const names = details?.serial === serial ? details.suppliers : [];
-            item.append(code, create("small", " · تأمین‌کننده: " + (names.length ? names.join("، ") : "ثبت نشده")));
-            list.append(item);
-          }
-          body.replaceChildren(serials.length ? list : create("p", "سریالی برای این رسید ثبت نشده است."));
-          loaded = true;
-        } catch (error) {
-          body.textContent = error.message;
-        } finally {
-          loading = false;
-          body.removeAttribute("aria-busy");
-        }
-      });
+      const row = create("button");
+      row.type = "button";
+      row.className = "gpSerialRow";
+      row.setAttribute("aria-haspopup", "dialog");
+      row.title = "مشاهده سریال‌ها";
+      row.append(create("span", product), create("strong", number(quantity) + " دستگاه"),
+        create("small", suppliers.length ? suppliers.join("، ") : "ثبت نشده"));
+      row.onclick = () => this.openSerials(day, product);
       return row;
+    }
+
+    async openSerials(day, product) {
+      const dialog = create("dialog");
+      dialog.id = "gpReceiptSerialDialog";
+      dialog.dir = "rtl";
+      dialog.setAttribute("aria-labelledby","gpSerialTitle");
+      const header = create("header");
+      const title = create("h3", "سریال‌های " + product);
+      title.id = "gpSerialTitle";
+      const close = create("button", "بستن");
+      close.type = "button";
+      close.onclick = () => dialog.close();
+      header.append(title,close);
+      const status = create("div", "در حال دریافت سریال‌ها…");
+      status.setAttribute("role","status");
+      dialog.append(header,create("small",jalaliDate(day + " 12:00:00") || day),status);
+      document.body.append(dialog);
+      dialog.onclose = () => dialog.remove();
+      dialog.showModal();
+      try {
+        const query = new URLSearchParams({day,model:product});
+        const {serials,serial_details = []} = await this.request("/api/warehouse/receipts?" + query);
+        if (!dialog.open) return;
+        if (!serials.length) {
+          status.textContent = "سریالی برای این رسید ثبت نشده است.";
+          return;
+        }
+        const search = create("input");
+        search.type = "search";
+        search.placeholder = "جست‌وجوی سریال یا تأمین‌کننده";
+        search.setAttribute("aria-label",search.placeholder);
+        const list = create("ul");
+        list.tabIndex = 0;
+        list.setAttribute("aria-label","فهرست سریال‌ها");
+        const footer = create("footer");
+        const prev = create("button","قبلی");
+        const next = create("button","بعدی");
+        prev.type = next.type = "button";
+        footer.append(prev,next);
+        dialog.append(search,list,footer);
+        const normalize = value => value.toLowerCase().replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)%16));
+        const rows = serials.map((serial,i)=>{
+          const detail = serial_details[i];
+          const supplier = (detail?.serial === serial && detail.suppliers?.join("، ")) || "ثبت نشده";
+          return {serial,supplier,key:normalize(serial+" "+supplier)};
+        });
+        let matches = rows, start = 0;
+        const size = 100;
+        function render() {
+          const end = Math.min(start+size,matches.length);
+          status.textContent = matches.length ? number(start+1)+" تا "+number(end)+" از "+number(matches.length)+" سریال" : "نتیجه‌ای پیدا نشد.";
+          footer.hidden = matches.length <= size;
+          prev.disabled = start === 0;
+          next.disabled = end === matches.length;
+          list.replaceChildren(...matches.slice(start,end).map(({serial,supplier})=>{
+            const item = create("li");
+            const code = create("bdi",serial);
+            code.dir = "ltr";
+            item.append(code,create("small","تأمین‌کننده: "+supplier));
+            return item;
+          }));
+          list.scrollTop = 0;
+        }
+        prev.onclick = () => {start -= size; render();};
+        next.onclick = () => {start += size; render();};
+        search.oninput = () => {
+          const term = normalize(search.value.trim());
+          matches = term ? rows.filter(row=>row.key.includes(term)) : rows;
+          start = 0;
+          render();
+        };
+        render();
+      } catch (error) {
+        status.textContent = error.message || "دریافت سریال‌ها انجام نشد.";
+      }
     }
   }
 
