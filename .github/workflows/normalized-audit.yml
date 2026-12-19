@@ -1,0 +1,62 @@
+name: Verify post-retirement inventory and ledger read-only
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/warehouse-normalized-audit]
+    paths: ['.github/workflows/normalized-audit.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ghadirpartner-production-web
+  cancel-in-progress: false
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Inspect aggregate warehouse health without changing data
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+          php -l scripts/normalized-audit.php
+          TOKEN="$(openssl rand -hex 32)"
+          TOKEN_HASH="$(printf %s "$TOKEN" | sha256sum | cut -d" " -f1)"
+          echo "::add-mask::$TOKEN"
+          FILE="__gp_wh_audit_${GITHUB_RUN_ID}.php"
+          sed "s/__TOKEN__/$TOKEN_HASH/g" scripts/normalized-audit.php > "/tmp/$FILE"
+          for src in lib/preswitch-carton-integrity.php lib/protected-cartons.php lib/warehouse-retirement.php; do
+            sed '1,2d; /require_once/d' "$src" >> "/tmp/$FILE"
+          done
+          php -l "/tmp/$FILE"
+          cleanup(){
+            lftp <<EOF || true
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate yes
+          open -p 21 "$FTP_SERVER"
+          user "$FTP_USERNAME" "$FTP_PASSWORD"
+          rm "/$FILE"
+          bye
+          EOF
+          }
+          trap cleanup EXIT
+          lftp <<EOF
+          set cmd:fail-exit yes
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate yes
+          open -p 21 "$FTP_SERVER"
+          user "$FTP_USERNAME" "$FTP_PASSWORD"
+          put "/tmp/$FILE" -o "/$FILE"
+          bye
+          EOF
+          curl -fsS --max-time 180 -X POST --data 'inspect=1' -H "X-GP-Reconcile-Token: $TOKEN" "https://ghadirpartner.ir/$FILE" | tee "$RUNNER_TEMP/audit.json" | python3 -m json.tool
+          jq -e '.error == null and .protected_ok and .retired and .cleared and .guard_installed and .checksum and .ledger and .retail_cartons == 0' "$RUNNER_TEMP/audit.json"

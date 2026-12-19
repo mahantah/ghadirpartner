@@ -1,0 +1,87 @@
+<?php
+declare(strict_types=1);
+/** Return only collection shape and aggregate health; never export records. */
+ini_set('display_errors','0');
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+if (($_SERVER['REQUEST_METHOD']??'')!=='POST' || !hash_equals('__TOKEN__',hash('sha256',(string)($_SERVER['HTTP_X_GP_RECONCILE_TOKEN']??'')))) {http_response_code(403);exit('{"ok":false}');}
+$stage="connect";
+try {
+    ini_set('memory_limit','512M');
+    $cfg=require __DIR__.'/config.php';$m=$cfg['mysql'];
+    $pdo=new PDO('mysql:host='.($m['host']??'localhost').';port='.($m['port']??3306).';dbname='.$m['database'].';charset=utf8mb4',$m['username'],$m['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec('START TRANSACTION READ ONLY');
+    $r=$pdo->query('SELECT revision,state_json FROM ghadir_state WHERE id=1')->fetch(PDO::FETCH_ASSOC);
+    $s=json_decode($r['state_json'],true,512,JSON_THROW_ON_ERROR);
+    $out=['revision'=>(int)$r['revision'],'orders'=>count($s['orders'])];
+    foreach($s['warehouses'] as $w) if((int)$w['id']===2) {
+        $out['code_match']=($w['code']??'')==='TEHRANPARS_RETAIL';
+        $out['name_match']=strpos($w['name']??'','تهرانپارس')!==false;
+    }
+    $table='ghadir_inventory_serials';
+    $stage='stock';
+    $out['stock']=$pdo->query("SELECT warehouse_id,COUNT(*) n,COUNT(DISTINCT serial_key) uniq,
+      SUM(order_id>0 OR LENGTH(TRIM(COALESCE(order_number,'')))>0) linked,
+      SUM(UPPER(TRIM(product))='I90') short_i90,
+      SUM(TRIM(product)='دستگاه کارتخوان I90') full_i90,
+      SUM(UPPER(product) LIKE '%I90%') any_i90,
+      SUM(NOT (warehouse_id <=> CAST(JSON_VALUE(record_json,'$.warehouse_id') AS SIGNED))) mismatch
+      FROM $table GROUP BY warehouse_id")->fetchAll(PDO::FETCH_ASSOC);
+    $stage='links';
+    foreach(['carton_id','serial_key'] as $key){
+        $out['shared_'.$key]=(int)$pdo->query("SELECT COUNT(*) FROM
+          (SELECT $key FROM $table WHERE $key IS NOT NULL AND CAST($key AS CHAR) NOT IN ('','0')
+          GROUP BY $key HAVING SUM(warehouse_id=2)>0 AND SUM(COALESCE(warehouse_id,-1)<>2)>0) x")->fetchColumn();
+    }
+    $stage='movements';
+    $out['movements']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_movements')->fetchColumn();
+    $stage='cartons';
+    $out['cartons']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_cartons')->fetchColumn();
+
+    $stage='i90';
+    $out['daily']=[];
+    foreach($pdo->query("SELECT record_json FROM ghadir_inventory_movements") as $mv){
+        $m=json_decode($mv["record_json"],true,512,JSON_THROW_ON_ERROR);
+        if(!preg_match('/\bI90\b/i',$m['product']??'')) continue;
+        $date=$m['jdate']??substr($m['created_at']??'',0,10);
+        if(!preg_match('~^(1405/09/2[34]|2026-12-1[45])~',$date)) continue;
+        $k=substr($date,0,10);
+        $delta=((int)(($m['to_warehouse_id']??0)==1)-(int)(($m['from_warehouse_id']??0)==1))*(int)($m['qty']??0);
+        if($k==='2026-12-15' || $k==='1405/09/24'){
+            $out['deltas'][$delta]=($out['deltas'][$delta]??0)+1;
+            $out['by_hour'][substr($m['created_at']??'',11,2)]=($out['by_hour'][substr($m['created_at']??'',11,2)]??0)+$delta;
+        }
+        $out['daily'][$k]=($out['daily'][$k]??0)+$delta;
+    }
+    $out['i90_groups']=$pdo->query("SELECT warehouse_id,COUNT(*) n FROM $table WHERE warehouse_id IN(1,2) AND UPPER(product) LIKE '%I90%' GROUP BY warehouse_id,product")->fetchAll(PDO::FETCH_ASSOC);
+    $out['app_hash']=hash_file('sha256',__DIR__.'/app.html');
+    $out['guard']=strpos(file_get_contents(__DIR__.'/index.php'),'retired_warehouse_ids')!==false;
+
+    $stage='plan';
+    $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY,false);
+    foreach(['inventory'=>'serials','cartons'=>'cartons'] as $key=>$suffix){
+        $s[$key]=[];
+        $stmt=$pdo->query("SELECT record_json FROM ghadir_inventory_$suffix ORDER BY row_position,record_id");
+        while(($raw=$stmt->fetchColumn())!==false) $s[$key][]=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+    }
+    $codes=ghadir_protected_carton_codes();
+    $out['protected_ok']=count(array_unique($codes))===18;
+    foreach($codes as $code){
+        $result=gp_preswitch_allocated_carton_integrity($s,$code);
+        $out['integrity'][$result['kind']]=($out['integrity'][$result['kind']]??0)+1;
+        $out['protected_ok']=$out['protected_ok'] && $result['ok'];
+    }
+    $stage='postcheck';
+    $storage=file_get_contents(__DIR__.'/lib/storage.php');
+    token_get_all($storage,TOKEN_PARSE);
+    $out['guard_installed']=substr_count($storage,'retired_warehouse_reintroduced')===2 && strpos($storage,'retired_warehouse_ids')!==false;
+    $out['retired']=in_array(2,$s['retired_warehouse_ids']??[],true) && count($s['warehouses'])===1 && (int)$s['warehouses'][0]['id']===1;
+    $out['retail_cartons']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_cartons WHERE warehouse_id=2')->fetchColumn();
+    $out['verified_snapshots']=count(glob(dirname(__DIR__).'/gp-private-*/verified.json')?:[]);
+    $out['retirement_backups']=count(glob(dirname(__DIR__).'/gp-retire-*/rollback.json')?:[]);
+    $out['ledger']=hash_file('sha256',__DIR__.'/assets/warehouse-ledger-7221aef8.js')==='7221aef8d08f025d42062c521e7fb98e679e88e03ce71710dee828c394bf9717';
+    $out['checksum']=hash('sha256',$r['state_json'])===$pdo->query('SELECT checksum FROM ghadir_state WHERE id=1')->fetchColumn();
+    $out['cleared']=(int)$pdo->query('SELECT COUNT(*) FROM ghadir_inventory_serials WHERE warehouse_id=2')->fetchColumn()===0;
+    $pdo->exec('ROLLBACK');
+    echo json_encode($out,JSON_THROW_ON_ERROR);
+} catch(Throwable $e){echo json_encode(['stage'=>$stage,'error'=>get_class($e),'code'=>$e->getCode()]);}
