@@ -1,0 +1,29 @@
+#gpWarehouseReceipts .gp-receipt-day { border-radius:16px; padding:14px; min-width:0 }
+#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,summary) {
+ display:grid!important; grid-template-columns:minmax(0,1fr) 9rem minmax(0,1fr);
+ align-items:center; gap:12px; direction:rtl; padding:12px; box-sizing:border-box; width:100%;
+}
+#gpWarehouseReceipts .gpReceiptColumns {background:#eef4f9;color:#102a43;font-weight:700;border-radius:10px}
+#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,summary)>*{min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:right}
+#gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,summary)>:nth-child(2){text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+#gpWarehouseReceipts summary::-webkit-details-marker{display:none}
+#gpWarehouseReceipts summary>span{unicode-bidi:plaintext}
+#gpWarehouseReceipts summary strong{background:#fff2e4;color:#893900;border-radius:12px;padding:4px 0}
+#gpWarehouseReceipts summary small{font-size:.9em}
+#gpWarehouseReceipts summary:hover,#gpWarehouseReceipts details[open] summary{background:#f7fafc}
+#gpWarehouseReceipts>input[type=search]{width:100%;margin:12px 0;box-sizing:border-box}
+body button.gpQtyButton{background:#102a43!important;color:white!important;border-inline-start:5px solid #f58220!important;padding:12px 18px!important;margin-block:8px 14px;grid-column:1/-1;min-height:44px;white-space:normal}
+body button.gpQtyButton[hidden]{display:none!important}
+#gpQuantityDialog{box-sizing:border-box;width:min(820px,94vw);max-height:85vh;margin:auto;border:0;border-radius:16px;padding:0 16px 16px;color:#102a43;background:white;overflow:auto}
+#gpQuantityDialog::backdrop{background:#102a4388;backdrop-filter:blur(4px)}
+.gpQtyHead{position:sticky;top:0;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 0;background:white;z-index:1}
+.gpQtyHead h3{margin:0;flex:1}
+.gpQtyRow{display:grid;grid-template-columns: minmax(0,1fr) 100px auto auto;gap:8px;align-items:center;border-top:1px solid #dae4ed;padding:12px 0}
+.gpQtyRow input{min-width:0;width:100%;box-sizing:border-box}
+.gpQtyRow small{grid-column:1/-1}
+@media(max-width:640px){
+ #gpWarehouseReceipts .gp-receipt-day{padding:6px}
+ #gpWarehouseReceipts .gp-receipt-day :is(.gpReceiptColumns,summary){grid-template-columns:minmax(0,1fr) 6.3rem minmax(0,1fr);gap:4px;padding:10px 3px;font-size:12px}
+ .gpQtyRow{grid-template-columns:1fr 1fr}
+ .gpQtyHead h3{flex-basis:100%}
+}

@@ -61,15 +61,46 @@
   function quantities() {
     const products=document.getElementById("products");
     if (!products) return;
-    const card=document.createElement("details");
-    card.className="card";
-    const title=document.createElement("summary");
-    title.textContent="افزودن و اصلاح موجودی کالاهای بدون سریال";
+    const card=document.createElement("dialog");
+    card.id="gpQuantityDialog";
+    card.dir="rtl";
+    card.setAttribute("aria-labelledby","gpQuantityTitle");
+    const title=document.createElement("h3");
+    title.id="gpQuantityTitle";
+    title.textContent="موجودی کالاهای بدون سریال";
     const list=document.createElement("div");
     const reload=document.createElement("button");
     reload.type="button"; reload.className="btnlight"; reload.textContent="به‌روزرسانی";
-    card.append(title,reload,list);
-    products.prepend(card);
+    const close=document.createElement("button");
+    close.type="button"; close.textContent="بستن"; close.onclick=()=>card.close();
+    const head=document.createElement("div");
+    head.className="gpQtyHead";
+    head.append(title,reload,close);
+    card.append(head,list);
+    document.body.append(card);
+    function control(target) {
+      if(!target) return;
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="gpQtyButton adminOnly";
+      button.textContent="مدیریت موجودی رول، کیف و باتری";
+      button.setAttribute("aria-haspopup","dialog");
+      button.onclick=()=>{
+        if(!has("admin"))return;
+        card.showModal();
+        load();
+      };
+      target.prepend(button);
+      function sync(){button.hidden=!has("admin");}
+      sync();
+      const observer=new MutationObserver(sync);
+      for(const node of [target.closest(".tab")||target,document.getElementById("app")]){
+        if(node)observer.observe(node,{attributes:true,attributeFilter:["class","hidden"]});
+      }
+      new IntersectionObserver(sync).observe(target);
+    }
+    control(products);
+    control(document.getElementById("whProduct")?.closest(".card"));
     const path="/api/warehouse/manual-quantity";
     async function load(){
       reload.disabled=true;
@@ -79,7 +110,7 @@
         list.textContent=items.length?"":"کالای بدون سریال ثبت نشده است.";
         for (const item of items) {
           const row=document.createElement("div");
-          row.className="toolbar";
+          row.className="gpQtyRow";
           const label=document.createElement("strong");
           const update=()=>label.textContent=item.name+" · موجودی "+item.stock.toLocaleString("fa-IR");
           update();
@@ -117,9 +148,6 @@
       finally{reload.disabled=false;}
     }
     reload.onclick=load;
-    card.ontoggle=()=>{if(card.open)load();};
-    const observer=new IntersectionObserver(()=>{card.hidden=!has("admin");});
-    observer.observe(products);
   }
   window.addEventListener("DOMContentLoaded",quantities);
   window.addEventListener("DOMContentLoaded",setup);
