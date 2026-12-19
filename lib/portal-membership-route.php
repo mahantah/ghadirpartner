@@ -42,7 +42,11 @@ $nationalId = $payload['national_id'] ?? '';
 if (!is_string($nationalId) || !GpPortalMembership::validNationalId($nationalId)) {
     fail('کد ملی معتبر وارد کنید.', 422);
 }
-$details = [];
+$companyId = $payload['company_national_id'] ?? '';
+if (!is_string($companyId) || ($companyId !== '' && !preg_match('/^[0-9]{11}$/D', $companyId))) {
+    fail('شناسه ملی شرکت باید ۱۱ رقم باشد.', 422);
+}
+$details = ['company_national_id' => $companyId];
 foreach (['company', 'city', 'address'] as $key) {
     $value = $payload[$key] ?? '';
     if (!is_string($value) || strlen($value) > 500) {
