@@ -1,0 +1,67 @@
+<?php
+declare(strict_types=1);
+final class GpIntakeReport {
+    private const WHOLESALE = 1;
+    public function receipts(array $movements, ?string $day, ?string $model, array $inventory = [], array $cartons = [], string $query = ""): array
+    {
+        $fold = static fn($v)=>strtolower(strtr(trim((string)$v),array_combine(
+            preg_split('//u','۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩كي‌',-1,PREG_SPLIT_NO_EMPTY),
+            str_split('01234567890123456789') + [20=>'ک',21=>'ی',22=>' '])));
+        $needle = $fold($query);
+        $matches = [];
+        $totals = [];
+        $serials = [];
+        $serialDetails = [];
+        $suppliers = [];
+        $cartonSuppliers = [];
+        foreach ($cartons as $carton) $cartonSuppliers[(int)($carton['id'] ?? 0)] = trim((string)($carton['supplier'] ?? ''));
+        $serialSuppliers = [];
+        foreach ($inventory as $row) {
+            $supplier = trim((string)($row['supplier'] ?? ''));
+            if ($supplier === '') $supplier = $cartonSuppliers[(int)($row['carton_id'] ?? 0)] ?? '';
+            if ($supplier !== '') $serialSuppliers[(string)($row['product'] ?? '')."\0".strtoupper((string)($row['serial'] ?? ''))][$supplier] = true;
+        }
+        foreach ($movements as $movement) {
+            if ((int)($movement['to_warehouse_id'] ?? 0) !== self::WHOLESALE
+                || (int)($movement['from_warehouse_id'] ?? 0) === self::WHOLESALE) continue;
+            $date = substr((string)($movement['created_at'] ?? ''), 0, 10);
+            $product = (string)($movement['product'] ?? '');
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) || $product === '') continue;
+            $recorded = trim((string)($movement['supplier'] ?? ''));
+            if ($recorded === '') $recorded = $cartonSuppliers[(int)($movement['carton_id'] ?? 0)] ?? '';
+            if ($needle !== '' && strpos($fold($date.' '.$product.' '.$recorded),$needle)!==false) $matches[$date][$product]=true;
+            if ($recorded !== '') $suppliers[$date][$product][$recorded] = true;
+            $details = [];
+            foreach ($movement['serials'] ?? [] as $serial) {
+                $names = $recorded !== '' ? [$recorded] : array_keys($serialSuppliers[$product."\0".strtoupper((string)$serial)] ?? []);
+                sort($names, SORT_STRING);
+                if ($needle !== '' && strpos($fold($serial.' '.implode(' ', $names)),$needle)!==false) $matches[$date][$product]=true;
+                foreach ($names as $name) $suppliers[$date][$product][$name] = true;
+                $details[] = ['serial'=>(string)$serial, 'suppliers'=>$names];
+            }
+            if ($day !== null) {
+                if ($date === $day && $model === $product) {
+                    foreach ($movement['serials'] ?? [] as $serial) $serials[] = (string)$serial;
+                    foreach ($details as $detail) $serialDetails[] = $detail;
+                }
+                continue;
+            }
+            $totals[$date][$product] = ($totals[$date][$product] ?? 0) + (int)($movement['qty'] ?? count($movement['serials'] ?? []));
+        }
+        krsort($totals);
+        $days = [];
+        foreach ($totals as $date => $products) {
+            uksort($products, 'strnatcasecmp');
+            $rows = [];
+            foreach ($products as $product => $quantity) {
+                if ($needle !== '' && empty($matches[$date][$product])) continue;
+                $names = array_keys($suppliers[$date][$product] ?? []);
+                sort($names, SORT_STRING);
+                $rows[] = ['product' => (string)$product, 'quantity' => $quantity, 'suppliers'=>$names];
+            }
+            if ($rows) $days[] = ['day' => $date, 'models' => $rows];
+        }
+        return $day === null ? ['days' => $days] : ['serials' => $serials, 'serial_details'=>$serialDetails];
+    }
+
+}
