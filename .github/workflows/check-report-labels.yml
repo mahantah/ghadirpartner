@@ -1,0 +1,42 @@
+name: Report labels regression
+on:
+  pull_request:
+    paths: ['lib/order-display.php', 'lib/warehouse-operations.php', 'assets/order-followup.js', 'assets/warehouse-operations.js', 'assets/redesign-v5348.css', 'assets/ui-v53417.css', 'assets/native-banners.js', 'scripts/*report-labels*', 'tests/*report-labels*', 'tests/compact-automation.html', 'tests/receipt-method-baseline.txt', '.github/workflows/*report-labels*']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          php -l lib/order-display.php
+          php -l lib/warehouse-operations.php
+          php tests/report-labels.php
+          python3 tests/report-labels-stage.py
+          python3 -m py_compile scripts/release-report-labels.py
+          node --check assets/warehouse-operations.js
+          node --check assets/order-followup.js
+          node tests/report-labels.cjs
+          node --check assets/native-banners.js
+      - name: Check compact controls on phone and desktop layouts
+        run: |
+          set -euo pipefail
+          browser="$(command -v google-chrome || command -v chromium)"
+          for size in '390,844' '1440,1000'; do
+            "$browser" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --allow-file-access-from-files --no-first-run --window-size="$size" --virtual-time-budget=5000 --dump-dom "file://$GITHUB_WORKSPACE/tests/compact-automation.html" > /tmp/compact-automation.html 2>/tmp/compact-automation.log
+            if ! grep -Fq 'COMPACT_AUTOMATION_PASS</output>' /tmp/compact-automation.html; then
+              grep -o 'COMPACT_AUTOMATION_FAIL[^<]*' /tmp/compact-automation.html || true
+              exit 1
+            fi
+          done

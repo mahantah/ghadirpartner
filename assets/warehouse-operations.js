@@ -43,10 +43,11 @@
     }
 
     /** Load serials on expansion to keep the report summary small. */
-    model(day, {product, quantity}) {
+    model(day, {product, quantity, suppliers = []}) {
       const row = create("details");
       const summary = create("summary");
       summary.append(create("span", product), create("strong", number(quantity) + " دستگاه"));
+      summary.append(create("small", "تأمین‌کننده: " + (suppliers.length ? suppliers.join("، ") : "ثبت نشده")));
       const body = create("div");
       row.append(summary, body);
       let loaded = false;
@@ -58,12 +59,15 @@
         body.textContent = "در حال دریافت سریال‌ها…";
         try {
           const query = new URLSearchParams({day, model: product});
-          const {serials} = await this.request("/api/warehouse/receipts?" + query);
+          const {serials, serial_details = []} = await this.request("/api/warehouse/receipts?" + query);
           const list = create("ul");
           list.className = "gp-receipt-serials";
-          for (const serial of serials) {
-            const item = create("li", serial);
-            item.dir = "ltr";
+          for (const [index, serial] of serials.entries()) {
+            const item = create("li");
+            const code = create("b", serial); code.dir = "ltr";
+            const details = serial_details[index];
+            const names = details?.serial === serial ? details.suppliers : [];
+            item.append(code, create("small", " · تأمین‌کننده: " + (names.length ? names.join("، ") : "ثبت نشده")));
             list.append(item);
           }
           body.replaceChildren(serials.length ? list : create("p", "سریالی برای این رسید ثبت نشده است."));

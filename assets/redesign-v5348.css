@@ -1,0 +1,51 @@
+/* Figma page 78:229, GhadirPartner automation. Preserve operational DOM and permissions. */
+:root{--navy:#0b1f3a;--navy-deep:#0b1f3a;--orange:#f58220;--page:#f5f7fa;--card:#fff;--ink:#142033;--muted:#53647b;--line:#d5dee9;--shadow:none}
+body{background:var(--page)!important;color:var(--ink)!important}#app{font-size:14px}
+#app>header{background:var(--navy)!important;width:252px;padding:20px!important;box-shadow:none!important}
+#app>header .brand{flex-wrap:wrap;border:0;padding-bottom:12px!important}
+#app>header .brand b{font-size:24px!important;color:#fff!important}
+#app>header .brand small{font-size:12px!important;color:#fff!important}
+#app>header .topnav :is(button,a[data-tab]){color:#fff!important;font-size:13px!important;background:transparent!important;border:1px solid transparent!important;transition:background .16s,border-color .16s}
+#app>header .topnav :is(button,a[data-tab]):hover{background:rgba(255,255,255,.14)!important;border-color:rgba(255,255,255,.22)!important;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+#app>header .topnav :is(button,a[data-tab]).active{background:#f58220!important;color:#0b1f3a!important;border-color:#f58220!important;box-shadow:none!important}
+#app>header .nav-group.has-active>.nav-group-toggle{background:transparent!important;border-color:transparent!important}
+#app>header .nav-submenu{background:transparent!important;padding:0!important}
+#app>header .userbox{background:transparent!important;border-top:1px solid #ffffff26;border-radius:0!important;padding:14px 0 0!important}
+#app>.wrap{margin-right:252px!important;padding:22px!important}
+.card,.dashboard-metrics .metric{border:1px solid var(--line)!important;border-radius:16px!important;box-shadow:none!important;background:#fff!important;padding:14px!important}
+button{background:var(--navy)!important;color:white!important;min-height:38px;border-radius:10px!important}
+button.btn2,button.active{background:var(--orange)!important;color:var(--navy)!important}
+button.btnlight{background:#fff!important;color:var(--navy)!important;border:1px solid var(--line)!important}
+button.danger{background:#fdeef0!important;color:#ac2638!important;border:1px solid #f0c4ca!important}
+#portalAdmin button.btn2,#portalAdmin button:not(.btnlight):not(.danger){color:#fff!important}
+#portalAdmin button.btn2{color:#0b1f3a!important}
+:focus-visible{outline:3px solid var(--orange)!important;outline-offset:3px}
+button:disabled{opacity:.55;cursor:not-allowed}input,select,textarea{min-height:38px;border:1px solid var(--line)!important;color:var(--ink)!important;background:#fff!important}
+.small{color:var(--muted)}.section-title h3,.card h3{font-size:16px!important;color:var(--navy)!important}
+.tablewrap{border:0!important;border-radius:0!important;overflow:auto}
+.tablewrap th{background:var(--page)!important;color:var(--muted)!important;font-size:12px!important;padding:9px 10px!important}
+.tablewrap td{font-size:13px;padding:9px 10px!important;border-color:var(--line)!important}
+.tablewrap tr:hover{background:#f7f9fc!important}.tablewrap td .toolbar{gap:6px;flex-wrap:wrap}.tablewrap td button{min-height:34px;font-size:12px}
+.gp-page-head{display:flex;justify-content:space-between;gap:16px;align-items:center;margin:0 0 16px}.gp-page-head h2{margin:0;font-size:23px;color:var(--navy)}
+.gp-wh-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:20px}.gp-wh-tools input{flex:1;min-width:220px}.gp-wh-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:20px}.gp-wh-summary strong{display:block;font-size:25px;color:var(--navy)}
+#warehouse .gp-wh-panel.hidden{display:none!important}#warehouse #shelfSummary{margin-bottom:20px}#warehouse .gp-filter-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+#warehouse .gp-wh-list th:nth-child(2){min-width:140px}#warehouse .gp-wh-list td:last-child{min-width:210px}
+#warehouse .gp-wh-entry .grid{gap:14px}.gp-empty{text-align:center;padding:36px!important;color:var(--muted)}
+.gp-page-head .small{font-size:13px}.modalbox{border-radius:20px!important;border:1px solid var(--line)}
+@media(max-width:820px){#app>header{width:100%;padding:12px!important}#app>.wrap{margin-right:0!important;padding:16px!important}.gp-wh-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.gp-page-head h2{font-size:23px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+@font-face{font-family:Vazirmatn;src:url(fonts/vazirmatn-arabic-400-normal.woff2) format("woff2");font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFF;}
+@font-face{font-family:Vazirmatn;src:url(fonts/vazirmatn-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap;}
+@font-face{font-family:Vazirmatn;src:url(fonts/vazirmatn-arabic-500-normal.woff2) format("woff2");font-weight:500;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFF;}
+@font-face{font-family:Vazirmatn;src:url(fonts/vazirmatn-latin-500-normal.woff2) format("woff2");font-weight:500;font-display:swap;}
+@font-face{font-family:Vazirmatn;src:url(fonts/vazirmatn-arabic-700-normal.woff2) format("woff2");font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFF;}
+@font-face{font-family:Vazirmatn;src:url(fonts/vazirmatn-latin-700-normal.woff2) format("woff2");font-weight:700;font-display:swap;}
+html,body,input,select,textarea,button,table{font-family:Vazirmatn,Tahoma,Arial,sans-serif!important}
+#app>header .topnav [data-tab].hidden,#app>header .topnav .adminOnly.hidden{display:none!important}
+#warehouseInventoryOrbs{display:none!important}
+@media(min-width:821px){#app>header .nav-submenu{flex-direction:column}}
+#warehouse .smart-list-tools{display:none!important}.compact-price-table th{background:#f5f7fa!important;color:#53647b!important}.compact-price-table td{border-color:#d5dee9!important}.compact-price-table .group-panel,.compact-price-table .group-serial{background:#f5f7fa!important;color:#0b1f3a!important}
+
+@media (max-width:700px), (pointer:coarse){#app :is(button,input:not([type=checkbox]):not([type=radio]),select){min-height:44px}}
+@media print{#app{font-size:inherit}}
