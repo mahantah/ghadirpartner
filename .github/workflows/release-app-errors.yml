@@ -1,0 +1,36 @@
+name: Partner diagnostics
+on:
+  pull_request:
+    paths: ['**/*app-errors*']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-app-errors.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          node --check assets/app-errors.js
+          python3 -m py_compile scripts/release-app-errors.py
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp"/{assets/native-banners,storage,lib,tests}
+          cp lib/app-errors.php "$tmp/lib/"
+          cp tests/app-errors.php "$tmp/tests/"
+          touch "$tmp/fixture-only"
+          php "$tmp/tests/app-errors.php"
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: ghadirpartner-production-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/release-app-errors.py
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
