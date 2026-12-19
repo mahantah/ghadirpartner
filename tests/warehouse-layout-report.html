@@ -5,7 +5,7 @@ window.jalaliDate=x=>x;
 window.show=()=>{};
 window.req=async path=>{
 let args=new URL(path,'https://example.org').searchParams;
-if(args.has('model'))return {serials:['A1'],serial_details:[{serial:'A1',suppliers:['تست']}]};
+if(args.has('model'))return {serials:Array.from({length:2500},(_,i)=>'A'+(i+1)),serial_details:[{serial:'A1',suppliers:['تست']}]};
 return {days:args.get('q')==='none'?[]:[{day:'2026-01-02',models:[{product:'Very-long-model-name-here',quantity:2500,suppliers:['نام طولانی تأمین‌کننده']},{product:'test',quantity:1,suppliers:['تست']}]}]};
 };
 </script><script src="../assets/warehouse-intake-report.js"></script>
@@ -16,14 +16,21 @@ document.querySelector('[data-tab="gpWarehouseReceipts"]').click();
 await new Promise(r=>setTimeout(r,50));
 const box=document.querySelector('#gpWarehouseReceipts');
 if(!box.textContent.includes('تست'))throw Error('summary');
-const counts=[...box.querySelectorAll('summary strong')].map(n=>n.getBoundingClientRect());
+const counts=[...box.querySelectorAll('.gpSerialRow strong')].map(n=>n.getBoundingClientRect());
 if(counts.length!==2 || counts[0].x!==counts[1].x || counts[0].width!==counts[1].width || box.scrollWidth>box.clientWidth+1)throw Error('columns');
-box.querySelector('details').open=true;
+const height=box.offsetHeight;box.querySelector('.gpSerialRow').click();
 await new Promise(r=>setTimeout(r,50));
-if(!box.querySelector('li').textContent.includes('تست'))throw Error('details');
+const d=document.querySelector('dialog[open]');
+if(!d || box.offsetHeight!==height || d.offsetHeight>innerHeight || !d.querySelector('li').textContent.includes('تست') || d.querySelectorAll('li').length!==100)throw Error('dialog');
+d.querySelector('footer button:last-child').click();
+if(d.querySelector('bdi').textContent!=='A101')throw Error('page');
+const q=d.querySelector('input');q.value='A۲۵۰۰';q.dispatchEvent(new Event('input'));
+if(d.querySelectorAll('li').length!==1 || d.querySelector('bdi').textContent!=='A2500')throw Error('filter');
+d.querySelector('header button').click();
+if(d.open || box.offsetHeight!==height)throw Error('close');
 const search=box.querySelector('input');search.value='none';search.dispatchEvent(new Event('input'));
 await new Promise(r=>setTimeout(r,600));
-if(box.querySelector('details'))throw Error('search');
+if(box.querySelector('.gpSerialRow'))throw Error('search');
 result.textContent='PASS';
 }catch(e){result.textContent=e.message}
 };
