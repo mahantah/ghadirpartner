@@ -43,10 +43,14 @@
     }
 
     /** Load serials on expansion to keep the report summary small. */
-    model(day, {product, quantity}) {
+    model(day, {product, quantity, suppliers = []}) {
       const row = create("details");
       const summary = create("summary");
-      summary.append(create("span", product), create("strong", number(quantity) + " دستگاه"));
+      const identity = create("span", product);
+      const supplier = create("small", "تأمین‌کننده: " + (suppliers.join("، ") || "ثبت نشده"));
+      supplier.className = "gp-receipt-supplier";
+      identity.append(supplier);
+      summary.append(identity, create("strong", number(quantity) + " دستگاه"));
       const body = create("div");
       row.append(summary, body);
       let loaded = false;
@@ -129,6 +133,72 @@
     new MutationObserver(visibility).observe(app, {attributeFilter: ["class"]});
     visibility();
   }
+
+  /** Keep a row per customer per day while preserving the original shipment filters. */
+  window.gpRenderWarehouseExitReport = (events, customers, quantityOf, sort) => {
+    const body = document.getElementById("repBody");
+    if (!body) return;
+    const groups = new Map();
+    const first = (...values) => values.find(value => typeof value === "string" && value.trim() && value.trim() !== "-")?.trim() || "";
+    for (const {o: order, m: metadata, j: day, items, shipping_type: shipping} of events) {
+      const key = JSON.stringify([day, Number(order.customer_id) > 0 ? ["customer", Number(order.customer_id)] : ["order", order.id ?? order.number]]);
+      const customer = customers(order.customer_id) || {};
+      const name = first(order.customer_name, customer.name);
+      const company = first(customer.company, customer.company_name, order.customer_company, order.company_name, order.company);
+      const row = groups.get(key) ?? {day, name, company, code: customer.code || "", orders: new Set(), models: new Map(), quantity: 0, shipping: new Set(), by: new Set()};
+      row.name ||= name;
+      row.company ||= company;
+      for (const item of items ?? []) {
+        const quantity = quantityOf(item);
+        if (!(quantity > 0)) continue;
+        const model = item.product || "نامشخص";
+        row.models.set(model, (row.models.get(model) || 0) + quantity);
+        row.quantity += quantity;
+      }
+      if (order.number) row.orders.add(order.number);
+      if (shipping) row.shipping.add(shipping);
+      if (metadata.by) row.by.add(metadata.by);
+      groups.set(key, row);
+    }
+    const join = values => [...values].join("، ");
+    const sortValue = row => ({date: row.day, order: join(row.orders), customer: [row.name, row.company, row.code].join(" "),
+      product: join(row.models.keys()), qty: row.quantity, shipping: join(row.shipping), by: join(row.by)})[sort.key] ?? "";
+    const rows = [...groups.values()].filter(row => row.quantity > 0);
+    rows.sort((a, b) => {
+      const compare = sort.key === "qty" ? a.quantity - b.quantity
+        : String(sortValue(a)).localeCompare(String(sortValue(b)), "fa", {numeric: true, sensitivity: "base"});
+      return sort.dir === "asc" ? compare : -compare;
+    });
+    const fragment = document.createDocumentFragment();
+    for (const row of rows) {
+      const entry = create("tr");
+      const name = create("td", row.name || "—");
+      if (row.code) {
+        const code = create("div", row.code);
+        code.className = "small";
+        name.append(code);
+      }
+      const models = create("td");
+      for (const [model, quantity] of row.models) {
+        const item = create("div", model + " × " + number(quantity));
+        item.className = "item-summary-name";
+        models.append(item);
+      }
+      entry.append(create("td", row.day), create("td", join(row.orders) || "—"), name, create("td", row.company || "—"),
+        models, create("td", number(row.quantity)), create("td", join(row.shipping) || "—"), create("td", join(row.by) || "—"));
+      fragment.append(entry);
+    }
+    if (!rows.length) {
+      const empty = create("tr");
+      const cell = create("td", "موردی در این بازه نیست.");
+      cell.colSpan = body.closest("table").tHead.rows[0].cells.length;
+      empty.append(cell);
+      fragment.append(empty);
+    }
+    body.replaceChildren(fragment);
+    const count = document.getElementById("repCount");
+    if (count) count.textContent = number(rows.length) + " ردیف خروج";
+  };
 
   function groupExitReportDays() {
     const body = document.getElementById("repBody");
