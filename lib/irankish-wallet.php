@@ -155,6 +155,9 @@ final class GpIranKishWallet
             $order = &$state['orders'][$index];
             $online = &$order['irankish_order_payment'];
             if (!empty($online['receipt'])) return ['confirmed' => true];
+            if (($order['invoice_type'] ?? '') !== 'رسمی') {
+                throw new DomainException('پرداخت آنلاین فقط برای فاکتور رسمی فعال است.', 422);
+            }
             if (!$orders->payable($order) || !empty($online['claim'])) {
                 throw new DomainException('پرداخت جدید برای این سفارش در دسترس نیست. وضعیت پرداخت را بررسی کنید.', 409);
             }

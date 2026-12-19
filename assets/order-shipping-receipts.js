@@ -60,6 +60,40 @@
             heading.textContent = "رسیدهای ارسال";
             this.card.append(heading, this.status, this.history);
             this.host.append(this.card);
+            if (typeof has === "function" && (has("finance") || has("admin"))) {
+                const label = document.createElement("label");
+                label.textContent = "فایل فاکتور صادرشده حسابداری (PDF)";
+                const input = document.createElement("input");
+                input.type = "file";
+                input.accept = "application/pdf";
+                label.append(input);
+                const upload = this.button("ثبت فایل فاکتور", async () => {
+                    const invoice = input.files?.[0];
+                    if (!invoice) {
+                        this.status.textContent = "فایل PDF فاکتور را انتخاب کنید.";
+                        return;
+                    }
+                    upload.disabled = true;
+                    try {
+                        const data = new FormData();
+                        data.append("invoice", invoice);
+                        const response = await fetch("/api/issued-invoices/document?order_id=" + this.orderId, {
+                            method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" }, body: data
+                        });
+                        if (!response.ok)
+                            throw new Error();
+                        input.value = "";
+                        this.status.textContent = "فاکتور این سفارش در حساب مشتری قابل دریافت است.";
+                    }
+                    catch {
+                        this.status.textContent = "ثبت فایل فاکتور ناموفق بود.";
+                    }
+                    finally {
+                        upload.disabled = false;
+                    }
+                });
+                this.card.append(label, upload);
+            }
             await this.load();
         }
         async load() {
