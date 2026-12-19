@@ -31,6 +31,10 @@
           const section = create("section");
           section.className = "gp-receipt-day";
           section.append(create("h3", jalaliDate(day + " 12:00:00") || day));
+          const headings=create("div");
+          headings.className="gpReceiptColumns";
+          headings.append(create("span","مدل دستگاه"),create("span","تعداد"),create("span","تأمین‌کننده"));
+          section.append(headings);
           for (const model of models) section.append(this.model(day, model));
           fragment.append(section);
         }
@@ -50,7 +54,7 @@
       const row = create("details");
       const summary = create("summary");
       summary.append(create("span", product), create("strong", number(quantity) + " دستگاه"));
-      summary.append(create("small", "تأمین‌کننده: " + (suppliers.length ? suppliers.join("، ") : "ثبت نشده")));
+      summary.append(create("small", (suppliers.length ? suppliers.join("، ") : "ثبت نشده")));
       const body = create("div");
       row.append(summary, body);
       let loaded = false;

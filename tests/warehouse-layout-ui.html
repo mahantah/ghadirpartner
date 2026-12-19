@@ -1,0 +1,32 @@
+<!doctype html><meta charset=utf-8><link rel="stylesheet" href="../assets/warehouse-layout.css"><input id="whSupplier"><div class="card"><select id="whProduct"></select></div><section id="products"></section><div id="result">pending</div>
+<script>
+let count=0, items=[{name:"رول",stock:0}];
+window.saveWarehouseCarton=window.saveWarehouseFile=()=>count++;
+window.has=()=>true;
+window.req=async (url,opt={})=>{
+ if(url.includes('suppliers'))return {names:["تهران"],name:opt.body?"تهران":""};
+ if(!opt.body)return {items};
+ const body=JSON.parse(opt.body);return {stock:body.amount};
+};
+</script><script src="../assets/warehouse-intake.js"></script>
+<script>
+onload=async()=>{
+try{
+saveWarehouseCarton(); saveWarehouseFile(); if(count)throw Error('empty');
+document.querySelector('details input').value='تهران';
+document.querySelector('details button').click();
+await new Promise(r=>setTimeout(r,100));
+saveWarehouseCarton(); saveWarehouseFile(); if(count!==2)throw Error('selected');
+document.querySelector('.card .gpQtyButton').click();
+if (!document.querySelector('dialog').open) throw Error('warehouse');
+document.querySelector('dialog').close();
+document.querySelector('#products .gpQtyButton').click();
+await new Promise(r=>setTimeout(r,100));
+document.querySelector('dialog input').value='۱۲';
+document.querySelector('dialog .gpQtyRow button').click();
+await new Promise(r=>setTimeout(r,100));
+if(!document.querySelector('dialog strong').textContent.includes('۱۲'))throw Error('qty');
+result.textContent='PASS';
+}catch(e){result.textContent=e.message}
+};
+</script>

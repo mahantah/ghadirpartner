@@ -1,0 +1,37 @@
+name: Warehouse layout
+on:
+  pull_request:
+    paths: ['**/*warehouse-layout*']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-warehouse-layout.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          node --check assets/warehouse-intake.js
+          node --check assets/warehouse-intake-report.js
+          python3 -m py_compile scripts/release-warehouse-layout.py
+          for page in tests/warehouse-layout-*.html; do
+            for width in 390 1440; do
+              google-chrome --headless --disable-gpu --window-size=$width,900 --virtual-time-budget=4000 --dump-dom "file://$PWD/$page" > "$RUNNER_TEMP/fixture.html"
+              grep -q 'id="result">PASS<' "$RUNNER_TEMP/fixture.html"
+            done
+          done
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: ghadirpartner-production-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/release-warehouse-layout.py
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
