@@ -1,0 +1,14 @@
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+const ctx = {};
+vm.runInNewContext(fs.readFileSync("assets/login-service-error.js","utf8"),ctx);
+const msg = ctx.gpLoginServiceError;
+const busy = msg("",508);
+assert.match(busy,/شلوغ/);
+assert.equal(msg("DOCTYPE html> <html><title>508 Insufficient Resource</title></html>"),busy);
+assert.equal(msg("<h1>503</h1>"),busy);
+assert.equal(msg("oops",503),busy);
+assert.equal(msg("رمز عبور اشتباه است"),"رمز عبور اشتباه است");
+assert.equal(msg("<HTML>internal</HTML>"),msg("Failed to fetch"));
+assert.equal(msg("<!doctype html>"+"x".repeat(900)),msg(""));
