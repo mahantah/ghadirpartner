@@ -1,0 +1,21 @@
+<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><link rel="stylesheet" href="../assets/partner-settings.css"><div id="gpSystem"><div class="nav-submenu"></div></div><div id="settings"></div><p id="result">pending</p><script>
+let data={"revision":0,"theme":"teal","columns":3,"interval":10,"opening":9,"closing":18,"minimum":0,"notice":"","busy":"","wallet":true,"banners":true,"actions":[{"id":"documents","label":"فاکتورهای من","icon":"Receipt","visible":true},{"id":"offers","label":"طرح‌های من","icon":"Gift","visible":true},{"id":"new","label":"ثبت سفارش","icon":"Cart","visible":true},{"id":"serials","label":"سریال‌های من","icon":"Serials","visible":true},{"id":"catalog","label":"قیمت و موجودی","icon":"Price","visible":true},{"id":"summary","label":"گزارش‌ها","icon":"Report","visible":true}],"nav":[{"id":"home","label":"پیشخوان"},{"id":"catalog","label":"لیست قیمت"},{"id":"new","label":"ثبت سفارش"},{"id":"orders","label":"سفارشات من"}]};
+window.has=()=>true;
+window.req=async(url,opt)=>{if(opt.body)data=JSON.parse(opt.body);return structuredClone(data)};
+</script><script src="../assets/partner-settings.js"></script><script>
+onload=async()=>{
+try{
+document.querySelector('#gpManageAppLink').click();
+await new Promise(r=>setTimeout(r,60));
+const d=document.querySelector('dialog');
+if(!d.open||d.querySelectorAll('.gpLinkRow').length!==10||d.scrollWidth>d.clientWidth+1)throw Error('layout');
+const field=d.querySelector('[name=interval]');
+field.value='15';field.dispatchEvent(new Event('input'));
+d.querySelector('.gpLinkRow button:last-child').click();
+d.querySelector('[type=submit]').click();
+await new Promise(r=>setTimeout(r,60));
+if(data.interval!==15||data.actions[0].id!=='offers')throw Error('save');
+result.textContent='PASS';
+}catch(e){result.textContent=e.message}
+}
+</script></html>

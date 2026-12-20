@@ -1,0 +1,34 @@
+name: Partner settings
+on:
+  pull_request:
+    paths: ['**/*partner-settings*']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-partner-settings.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          PYTHONPATH=. python3 tests/partner-settings.py
+          for width in 390 1440; do
+            google-chrome --headless --disable-gpu --window-size=$width,900 --virtual-time-budget=4000 --dump-dom "file://$PWD/tests/partner-settings.html" > "$RUNNER_TEMP/fixture.html"
+            grep -q 'id="result">PASS<' "$RUNNER_TEMP/fixture.html"
+          done
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: ghadirpartner-production-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/release-partner-settings.py
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+

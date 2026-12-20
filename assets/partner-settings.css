@@ -1,0 +1,19 @@
+#gpManageApp{margin:12px 0;background:#102a43;color:#fff;border-inline-start:5px solid #f58220}
+#gpPartnerCenter{margin:auto;box-sizing:border-box;width:min(900px,96vw);max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;background:#f4f8fc;color:#102a43;border:0;border-radius:20px;padding:0 18px;font:inherit}
+#gpPartnerCenter::backdrop{background:#102a4399;backdrop-filter:blur(4px)}
+#gpPartnerCenter :is(header,section,footer){display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0}
+#gpPartnerCenter header,#gpPartnerCenter footer{position:sticky;z-index:2;justify-content:space-between;background:#f4f8fc}
+#gpPartnerCenter header{top:0}#gpPartnerCenter h2{margin:0;font-size:18px}
+#gpPartnerCenter footer{bottom:0}
+#gpPartnerCenter button{color:#102a43;background:#e3edf6;border:1px solid #cddfea;border-radius:12px;padding:9px 13px;font:inherit;cursor:pointer;width:auto}
+#gpPartnerCenter button:disabled{opacity:.5}
+#gpPartnerCenter button[type=submit]{background:#102a43;color:white;flex:1}
+#gpPartnerCenter fieldset{display:flex;flex-wrap:wrap;gap:12px;background:white;border-radius:15px;border:1px solid #dfe9f3;margin:14px 0;min-width:0;padding:16px}
+#gpPartnerCenter legend{color:#102a43;font-weight:bold}
+#gpPartnerCenter label{display:flex;align-items:center;gap:8px;flex:1 1 155px;flex-direction:column;min-width:0}
+#gpPartnerCenter label:has(input[type=checkbox]){flex:0 1 auto}
+#gpPartnerCenter :is(input,select){max-width:100%;width:100%;min-width:0;box-sizing:border-box;font:inherit;color:#102a43;background:white;padding:8px;border:1px solid #b6cadb;border-radius:10px}
+#gpPartnerCenter input[type=checkbox]{width:22px;height:22px;accent-color:#0f766e}
+#gpPartnerCenter .gpLinkRow{width:100%;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid #edf2f7;padding-bottom:10px}
+#gpPartnerCenter [role=status]{color:#075a59;font-weight:bold}
+@media(max-width:600px){#gpPartnerCenter{padding:0 10px}#gpPartnerCenter .gpLinkRow label{flex-basis:40%}#gpPartnerCenter .gpLinkRow label:last-of-type{flex-basis:auto}#gpPartnerCenter fieldset{padding:10px}}
