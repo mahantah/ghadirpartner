@@ -1,0 +1,32 @@
+name: Automation login errors
+on:
+  pull_request:
+    paths: ['**/*login-service-error*']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-login-service-error.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          node tests/login-service-error.js
+          PYTHONPATH=. python3 tests/login-service-error.py
+          python3 -m py_compile scripts/release-login-service-error.py
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: ghadirpartner-production-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/release-login-service-error.py
+        env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+
