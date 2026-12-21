@@ -70,6 +70,15 @@ class ManualOrderInspection:
                     facts["sets_product_name"] = "'product_name'" in block
                     facts["uses_pricing_function"] = "price" in block
                     facts["has_sales_agent"] = "sales_agent" in block
+                    def default(field):
+                        match = re.search(r"['\"]"+field+r"['\"]\s*(?:\]\s*)?=>?\s*([^,;\n]{1,85})",block)
+                        return match.group(1).strip() if match else ""
+                    facts["same_totals"] = default("approved_total") == default("estimated_total")
+                    facts["approval_date"] = default("approved_at") not in ("","''",'""',"null")
+                    facts["approval_status_set"] = default("approval_status") not in ("","''",'""',"null")
+                    facts["approved"] = "تأیید شده" in default("approval_status")
+                    for field in ("unit_price","price","line_total","total","purchase_items","price_key","price_label","subtotal"):
+                        facts["preset_"+field] = bool(default(field))
                     facts["template"] = "new_order(" in block
                     facts["sets_details"] = "payment_details" in block
                     facts["uses_number"] = "number_format" in block
