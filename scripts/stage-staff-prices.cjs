@@ -24,7 +24,6 @@ function stage(html, php) {
   const matches = Array.from(php.matchAll(route));
   if(matches.length!==1 || matches[0].index<php.indexOf(anchor)) throw Error("Staff transaction not found");
   php = replace(php,matches[0][0],matches[0][0].replace(/\bdb\(/,"staffPricedOrderDb("));
-  html = html.replace(/order-followup\.js\?v=[^"]+"/,'order-followup.js?v=invoice1"');
   return {html,php};
 }
 module.exports = stage;

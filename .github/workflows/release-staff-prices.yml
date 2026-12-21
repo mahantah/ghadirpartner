@@ -2,9 +2,6 @@ name: Inspect and release staff invoices
 on:
   pull_request:
     paths: ['scripts/*staff-prices*', 'lib/invoice-*.php', 'assets/staff-prices.js', '.github/workflows/release-staff-prices.yml']
-  push:
-    branches: [main]
-    paths: ['scripts/*staff-prices*', 'lib/invoice-*.php', 'assets/staff-prices.js', '.github/workflows/release-staff-prices.yml']
 permissions:
   contents: read
 concurrency:
@@ -32,6 +29,3 @@ jobs:
           php tests/invoice-link.php
           php tests/staff-prices.php
           python3 scripts/release-staff-prices.py inspect
-      - name: Install reviewed staff invoices
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: python3 scripts/release-staff-prices.py apply
