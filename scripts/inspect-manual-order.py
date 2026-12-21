@@ -49,10 +49,27 @@ class ManualOrderInspection:
                     for marker in ("پرداخت نشده","تسویه نشده","ثبت شده","در انتظار تأیید سفارش","نقدی","return $o;","return $order;","return [","return[","return array","out(","fail(","staff_priced"):
                         facts["contains_"+marker] = marker in block
                     facts["returns_id"] = bool(re.search(r"return\s*\[[^;]*['\"]id['\"]",block))
-                    for field in ("payment_method","approved_total","estimated_total","payment_status","status","customer_id","qty"):
+                    for field in ("payment_method","approved_total","estimated_total","payment_status","status","customer_id","qty","product","payment_details"):
                         match = re.search(r"['\"]"+field+r"['\"]\s*(?:\]\s*)?=>?\s*([^,;\n]{1,85})",block)
                         value = match.group(1).strip() if match else ""
                         facts["default_"+field] = value if re.fullmatch(r"""(?:['"][\u0600-\u06ff\s\u200c\-a-z_]{0,35}['"]|null|0|false)""",value) else "computed"
+                        if field in ("approved_total","estimated_total","qty","customer_id","payment_details","product"):
+                            facts["kind_"+field] = {
+                                "input": "$" in value and "[" in value,
+                                "variable": bool(re.fullmatch(r"\$\w+",value)),
+                                "other_total": "total" in value.lower(),
+                                "default_zero": "0" in value,
+                                "null": "null" in value.lower(),
+                                "empty_list": value in ("[]","array()"),
+                                "empty_string": value in ("''",'""'),
+                                "numeric_cast": "int" in value,
+                                "guard": "??" in value,
+                                "has_name": "name" in value,
+                            }
+                    facts["sets_product"] = "'product'" in block
+                    facts["sets_product_name"] = "'product_name'" in block
+                    facts["uses_pricing_function"] = "price" in block
+                    facts["has_sales_agent"] = "sales_agent" in block
                     facts["template"] = "new_order(" in block
                     facts["sets_details"] = "payment_details" in block
                     facts["uses_number"] = "number_format" in block
