@@ -2,6 +2,9 @@ name: Inspect and release staff invoices
 on:
   pull_request:
     paths: ['scripts/*staff-prices*', 'lib/invoice-*.php', 'assets/staff-prices.js', '.github/workflows/release-staff-prices.yml']
+  push:
+    branches: [main]
+    paths: ['scripts/release-pricing-fix.py']
 permissions:
   contents: read
 concurrency:
@@ -28,4 +31,8 @@ jobs:
           php tests/irankish-wallet.php
           php tests/invoice-link.php
           php tests/staff-prices.php
-          python3 scripts/release-staff-prices.py inspect
+          php tests/staff-prices-transaction.php
+          python3 scripts/release-pricing-fix.py inspect
+      - name: Install verified transaction fix
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: python3 scripts/release-pricing-fix.py apply
