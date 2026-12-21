@@ -29,6 +29,8 @@ jobs:
         run: |
           node --test tests/order-amendment-entry.test.js
           php tests/irankish-wallet.php
+          php -l lib/invoice-link-route.php
+          node --check assets/staff-prices.js
           php tests/invoice-link.php
           php tests/staff-prices.php
           php tests/staff-prices-transaction.php

@@ -20,15 +20,26 @@ try {
             return sendInvoiceMessage($state,$id,$body['send_attempt'],(int)$actor['id'],now());
         }));
     }
+    $phase = "settings";
     $client = GpIranKishWalletClient::configured(dirname(__DIR__).'/config/irankish-wallet.yaml');
     if (!$client) fail('درگاه ایران‌کیش فعال نیست.',503);
-    $customer = db(false, static function(array $state) use ($id): int {
+    $phase = "order";
+    $selected = db(false, static function(array $state) use ($id): array {
         foreach ($state['orders'] as $order) {
-            if ((int)$order['id'] === $id && empty($order['deleted'])) return (int)$order['customer_id'];
+            if ((int)$order['id'] === $id && empty($order['deleted'])) return $order;
         }
-        return 0;
+        return [];
     });
+    $customer = (int)($selected['customer_id'] ?? 0);
     if ($customer < 1) fail('سفارش معتبر نیست.',404);
+    if (!empty($selected['irankish_order_payment']['receipt'])) out(['paid'=>true]);
+    if (empty($selected['irankish_order_payment']['claim']) && !GpInvoiceLink::amount($selected)) {
+        if (empty($selected['estimated_total']) || empty($selected['requested_payment_method'])) {
+            fail('در ویرایش سفارش مبلغ را مشخص کنید و گزینهٔ تسویه کامل نقدی ایران‌کیش را فعال کنید.',422);
+        }
+        fail('مبلغ یا وضعیت فاکتور با تسویه نقدی کامل سازگار نیست. مبلغ و پرداخت‌های قبلی را بررسی کنید.',409);
+    }
+    $phase = "gateway";
     $gateway = new GpIranKishWallet($client, Closure::fromCallable('db'));
     $result = $gateway->startOrder($customer, $id, now(), true);
     if (!empty($result['confirmed'])) out(['paid'=>true]);
@@ -36,11 +47,14 @@ try {
     if (!$gateway->orderLaunch($key)) fail('لینک معتبر نیست. وضعیت سفارش را بررسی کنید.',409);
     out(db(false, static function(array $state) use ($key): array {
         $attempt = $state['irankish_wallet_payments'][$key];
-        return ['path'=>'/partners/api/orders/irankish/launch?id='.$key, 'amount'=>$attempt['amount'], 'expires'=>$attempt['expires_at']];
+        return ['path'=>'/partners/api/orders/irankish/launch?id='.$key, 'amount'=>$attempt['amount'], 'expires'=>$attempt['expires_at'], 'valid_for'=>max(0,$attempt['expires_at']-time())];
     }));
 } catch (DomainException $e) {
     if ($send) fail($e->getMessage(),409);
     fail('وضعیت یا مبلغ سفارش برای پرداخت نقدی کامل معتبر نیست. سفارش و پرداخت‌های قبلی را بررسی کنید.',409);
 } catch (Throwable $e) {
-    fail('دریافت لینک ایران‌کیش ممکن نشد. وضعیت پرداخت را بررسی کنید.',503);
+    if ($send) fail('ارسال به مرکز پیام انجام نشد. وضعیت حساب مشتری را بررسی کنید.',503);
+    if (($phase ?? '') === 'settings') fail('تنظیمات درگاه ایران‌کیش در سرور قابل استفاده نیست.',503);
+    if ($e->getMessage() === 'Iran Kish did not issue a valid token.') fail('ایران‌کیش برای این مبلغ توکن پرداخت صادر نکرد.',502);
+    fail('پاسخ معتبر از درگاه دریافت نشد. پیش از تلاش دوباره وضعیت پرداخت را بررسی کنید.',503);
 }
