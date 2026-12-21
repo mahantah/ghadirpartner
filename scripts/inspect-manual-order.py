@@ -41,49 +41,6 @@ class ManualOrderInspection:
                     0 <= loader_position < route.start()
                 )
                 region = source[route.start() : route.start() + 1800]
-                if path == "index.php":
-                    block = region + source[route.start()+1800:route.start()+4800]
-                    block = block.split("staffPricedOrderDb(",1)[-1].split("});",1)[0]
-                    for key in ("id","order_id","number","customer_id","payment_method","requested_payment_method","payment_status","items","qty","estimated_total","approved_total","native_settlement","credit_checkout"):
-                        facts["sets_"+key] = bool(re.search(r"['\"]"+key+r"['\"]\s*(?:\])?\s*=",block))
-                    for marker in ("پرداخت نشده","تسویه نشده","ثبت شده","در انتظار تأیید سفارش","نقدی","return $o;","return $order;","return [","return[","return array","out(","fail(","staff_priced"):
-                        facts["contains_"+marker] = marker in block
-                    facts["returns_id"] = bool(re.search(r"return\s*\[[^;]*['\"]id['\"]",block))
-                    for field in ("payment_method","approved_total","estimated_total","payment_status","status","customer_id","qty","product","payment_details"):
-                        match = re.search(r"['\"]"+field+r"['\"]\s*(?:\]\s*)?=>?\s*([^,;\n]{1,85})",block)
-                        value = match.group(1).strip() if match else ""
-                        facts["default_"+field] = value if re.fullmatch(r"""(?:['"][\u0600-\u06ff\s\u200c\-a-z_]{0,35}['"]|null|0|false)""",value) else "computed"
-                        if field in ("approved_total","estimated_total","qty","customer_id","payment_details","product"):
-                            facts["kind_"+field] = {
-                                "input": "$" in value and "[" in value,
-                                "variable": bool(re.fullmatch(r"\$\w+",value)),
-                                "other_total": "total" in value.lower(),
-                                "default_zero": "0" in value,
-                                "null": "null" in value.lower(),
-                                "empty_list": value in ("[]","array()"),
-                                "empty_string": value in ("''",'""'),
-                                "numeric_cast": "int" in value,
-                                "guard": "??" in value,
-                                "has_name": "name" in value,
-                            }
-                    facts["sets_product"] = "'product'" in block
-                    facts["sets_product_name"] = "'product_name'" in block
-                    facts["uses_pricing_function"] = "price" in block
-                    facts["has_sales_agent"] = "sales_agent" in block
-                    def default(field):
-                        match = re.search(r"['\"]"+field+r"['\"]\s*(?:\]\s*)?=>?\s*([^,;\n]{1,85})",block)
-                        return match.group(1).strip() if match else ""
-                    facts["same_totals"] = default("approved_total") == default("estimated_total")
-                    facts["approval_date"] = default("approved_at") not in ("","''",'""',"null")
-                    facts["approval_status_set"] = default("approval_status") not in ("","''",'""',"null")
-                    facts["approved"] = "تأیید شده" in default("approval_status")
-                    for field in ("unit_price","price","line_total","total","purchase_items","price_key","price_label","subtotal"):
-                        facts["preset_"+field] = bool(default(field))
-                    facts["template"] = "new_order(" in block
-                    facts["sets_details"] = "payment_details" in block
-                    facts["uses_number"] = "number_format" in block
-                    facts["uses_compact"] = "compact(" in block
-                    facts["uses_input"] = "input()" in block
                 facts["guard_is_in_order_callback"] = bool(
                     re.search(
                         r"db\(true,\s*function\([^)]*\).*?GP_ORDER_INTAKE_TRANSACTION",

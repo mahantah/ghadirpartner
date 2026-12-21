@@ -26,7 +26,7 @@ final class GpInvoiceLink
         if (!is_int($total) || $total <= 0 || ($order['customer_id'] ?? 0) < 1
             || ($order['payment_status'] ?? '') !== 'پرداخت نشده'
             || !in_array($method, ['cash', 'نقدی'], true)
-            || !empty($order['approved_total']) || !empty($order['invoice_amendment'])
+            || (!empty($order['approved_total']) && !GpIranKishOrderPayment::staffCashAtCreation($order)) || !empty($order['invoice_amendment'])
             || !empty($order['agent_settlement_review']) || !empty($order['order_receipt_reviews'])
             || !empty($order['payment_details']) || !empty($order['credit_repayments'])
             || !empty($order['wallet_amount']) || !empty($order['wallet_payment'])

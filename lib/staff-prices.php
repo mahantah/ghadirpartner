@@ -52,6 +52,13 @@ final class StaffPrices
             foreach ($request['items'] as $item) {
                 if (!empty($item['price_key'])) throw new DomainException('فقط یک روش قیمت‌گذاری انتخاب کنید.');
             }
+            // A manual amount prices the entire invoice, not each unit at the old catalog price.
+            foreach ($order['items'] as &$manualRow) {
+                unset($manualRow['unit_price'], $manualRow['line_total']);
+                $manualRow['price_key'] = 'manual';
+                $manualRow['price_label'] = 'مبلغ دستی فاکتور';
+            }
+            unset($manualRow);
             $order['staff_manual_invoice'] = self::snapshot($order);
             $total = $manual;
         } else {
@@ -100,18 +107,46 @@ function staffPricedOrderDb(bool $write, Closure $create)
 {
     $body = json_decode(file_get_contents('php://input'),true);
     if (empty($body['staff_priced'])) return db($write,$create);
-    try {
-        return db(true,static function(array &$state) use ($create,$body) {
-            $before = count($state['orders']);
-            $existing = array_column($state['orders'],'id');
-            $result = $create($state);
-            if (count($state['orders']) !== $before+1 || !isset($result['id']) || in_array($result['id'],$existing)) throw new DomainException('ثبت قیمت ممکن نشد.');
-            foreach ($state['orders'] as &$order) {
-                if ($order['id']!==$result['id']) continue;
-                StaffPrices::apply($state,$order,$body);
-                return array_replace($result,['estimated_total'=>$order['estimated_total']]);
+    return db(true, staffPricingCallback($body, $create));
+}
+
+/** Keep expected validation failures out of the storage layer's generic exception handler. */
+function staffPricingCallback(array $body, Closure $create): Closure
+{
+    return static function(array &$state) use ($create,$body) {
+        $before = count($state['orders']);
+        $existing = array_column($state['orders'],'id');
+        $result = $create($state);
+        if (count($state['orders']) !== $before+1 || !isset($result['id']) || in_array($result['id'],$existing)) {
+            fail('ثبت قیمت ممکن نشد.',422);
+        }
+        foreach ($state['orders'] as &$order) {
+            if ((string)$order['id'] !== (string)$result['id']) continue;
+            // Only the freshly appended manual order can have its provisional total replaced.
+            $automatic = ($order['approval_status'] ?? '') === 'تأیید شده'
+                && isset($order['estimated_total'], $order['approved_total'])
+                && $order['approved_total'] === $order['estimated_total'];
+            if (!empty($order['approved_at']) || !empty($order['irankish_order_payment'])
+                || ($order['payment_status'] ?? '') !== 'پرداخت نشده'
+                || ($order['status'] ?? '') !== 'ثبت شده'
+                || (!$automatic && in_array($order['approval_status'] ?? '', ['تأیید شده','رد شده','تأیید نشد'],true))
+                || (!empty($order['approved_total']) && $order['approved_total'] !== ($order['estimated_total'] ?? null))) {
+                fail('تغییر مبلغ سفارش تأییدشده یا تسویه‌شده مجاز نیست.',422);
             }
-            throw new DomainException('سفارش یافت نشد.');
-        });
-    } catch (DomainException $error) { fail($error->getMessage(),422); }
+            // The legacy creator seeds both fields with the same default catalog total.
+            $order['approved_total'] = null;
+            try {
+                StaffPrices::apply($state,$order,$body);
+            } catch (DomainException $error) {
+                // fail terminates the request before the database callback can commit.
+                fail($error->getMessage(),422);
+            }
+            if ($automatic) {
+                $order['approved_total'] = $order['estimated_total'];
+                if (!empty($order['staff_invoice_total'])) $order['staff_cash_at_creation'] = true;
+            }
+            return array_replace($result,array_intersect_key($order,$result));
+        }
+        fail('سفارش یافت نشد.',422);
+    };
 }
