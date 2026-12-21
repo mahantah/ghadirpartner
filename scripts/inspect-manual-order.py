@@ -50,9 +50,12 @@ class ManualOrderInspection:
                         facts["contains_"+marker] = marker in block
                     facts["returns_id"] = bool(re.search(r"return\s*\[[^;]*['\"]id['\"]",block))
                     for field in ("payment_method","approved_total","estimated_total","payment_status","status","customer_id","qty"):
-                        match = re.search(r"['\"]"+field+r"['\"]\s*=>\s*([^,\n]{1,85})",block)
+                        match = re.search(r"['\"]"+field+r"['\"]\s*(?:\]\s*)?=>?\s*([^,;\n]{1,85})",block)
                         value = match.group(1).strip() if match else ""
                         facts["default_"+field] = value if re.fullmatch(r"""(?:['"][\u0600-\u06ff\s\u200c\-a-z_]{0,35}['"]|null|0|false)""",value) else "computed"
+                    facts["template"] = "new_order(" in block
+                    facts["sets_details"] = "payment_details" in block
+                    facts["uses_number"] = "number_format" in block
                     facts["uses_compact"] = "compact(" in block
                     facts["uses_input"] = "input()" in block
                 facts["guard_is_in_order_callback"] = bool(
