@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+ob_start();
 
 $p = '/fixture';
 require __DIR__.'/../lib/invoice-link-route.php';
@@ -32,3 +33,49 @@ $state['orders'][0] = $invoice;
 $state['irankish_wallet_payments'][$key]['expires_at'] = time()-1;
 if ($service->orderLaunch($key)) throw new LogicException('Expired link');
 echo "Invoice restrictions, reuse, stale amount and expiry passed.";
+
+$cashInvoice = [
+    'id'=>999, 'customer_id'=>4, 'status'=>'ثبت شده', 'approval_status'=>'تأیید شده',
+    'payment_status'=>'پرداخت نشده','requested_payment_method'=>'cash','staff_cash_at_creation'=>true,
+    'estimated_total'=>'46500000','approved_total'=>46500000,'staff_invoice_total'=>'46500000',
+    'items'=>[['product'=>'Fixture','qty'=>1,'unit_price'=>46500000,'price_key'=>'sales_agent']],
+];
+if (GpInvoiceLink::prepare($cashInvoice) !== 46500000 || !(new GpIranKishOrderPayment())->payable($cashInvoice))
+    throw new LogicException('Equivalent decimal totals');
+foreach (['046500000','46500000.0','4.65e7','46500000 ',true,46500000.5,'9999999999999999999'] as $bad) {
+    if (GpInvoiceLink::amount(['estimated_total'=>$bad]+$cashInvoice)) throw new LogicException('Ambiguous amount');
+}
+foreach ([
+    ['approved_total'=>44000000], ['payment_details'=>['reference'=>'fixture']],
+    ['payment_status'=>'تسویه کامل'],['staff_cash_at_creation'=>false],
+    ['items'=>[['unit_price'=>500,'qty'=>1,'price_key'=>'sales_agent']]],
+    ['native_settlement'=>['wallet_amount'=>100]],
+    ['irankish_order_payment'=>['claim'=>'in progress']],
+] as $invalid) {
+    if (!GpInvoiceLink::rejection($invalid+$cashInvoice) || GpInvoiceLink::amount($invalid+$cashInvoice)!==0)
+        throw new LogicException('Invalid invoice accepted');
+}
+echo " Eligibility and exact decimal checks passed.";
+
+function auth(){return ['roles'=>['finance']];}
+function is_customer_user($user){return false;}
+function input(){return ['order_id'=>999,'check_only'=>true];}
+function db($write,$read) {
+    global $cashInvoice;
+    if ($write) throw new LogicException('Unexpected write');
+    return $read(['orders'=>[$cashInvoice]]);
+}
+function out($data){ $GLOBALS['inspection']=$data; }
+function fail($message,$status){ throw new LogicException('Unexpected rejection '.$status); }
+$p='/api/order-followup/invoice-link';
+$m='POST';
+$_SERVER['CONTENT_TYPE']='application/json';
+$original=$cashInvoice;
+include __DIR__.'/../lib/invoice-link-route.php';
+if (!$inspection['eligible'] || $inspection['amount']!==46500000 || $cashInvoice!==$original) throw new LogicException('Read only check failed');
+$cashInvoice['payment_status']='تسویه کامل';
+include __DIR__.'/../lib/invoice-link-route.php';
+if ($inspection['eligible'] || !$inspection['reason'] || $inspection['amount']!==0) throw new LogicException('Paid check');
+echo " Read-only route passed.";
+
+ob_end_flush();

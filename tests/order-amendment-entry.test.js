@@ -117,11 +117,16 @@ test("invoice link posts only the selected order, copies the public URL and expi
     fetch: async (url, options) => {
       if (!url.endsWith("/invoice-link")) return {ok:true, text: async () => "{}"};
       body = JSON.parse(options.body);
+      if (body.check_only) return {ok:true, text: async () => JSON.stringify({eligible:false,reason:"fixture reason"})};
       return {ok:true, text: async () => JSON.stringify({amount:250, path, expires: Date.now()/1000 + 600})};
     },
   });
   await window.gpOrderFollowup.mount(root, 74, "payment");
   const copy = payment.find(n => n.textContent === "کپی لینک پرداخت");
+  assert(copy.hidden);
+  await payment.find(n => n.textContent === "بررسی فاکتور بدون صدور لینک").click();
+  assert.deepEqual(body,{order_id:74,check_only:true});
+  assert(payment.find(n => n.textContent === "fixture reason"));
   assert(copy.hidden);
   await payment.find(n => n.textContent === "دریافت لینک پرداخت").click();
   assert.deepEqual(body, {order_id:74});

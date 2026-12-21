@@ -670,6 +670,7 @@
     hide();
     const create = button("دریافت لینک پرداخت", async () => {
       hide();
+      check.disabled = true;
       status.textContent = "در حال بررسی فاکتور…";
       try {
         const result = await request(endpoint + "/invoice-link", {order_id: Number(id)});
@@ -692,9 +693,21 @@
         }, remaining);
       } catch (error) {
         status.textContent = error.message;
-      }
+      } finally { check.disabled = false; }
     });
-    card.append(status, create, link, copy, send);
+    const check = button("بررسی فاکتور بدون صدور لینک", async () => {
+      create.disabled = true;
+      status.textContent = "در حال بررسی مبلغ و وضعیت فاکتور…";
+      try {
+        const info = await request(endpoint + "/invoice-link", {order_id:Number(id), check_only:true});
+        if (!info.eligible) hide();
+        status.textContent = info.eligible ? "مبلغ قابل پرداخت " + money(info.amount) + " است. لینکی صادر نشد."
+          : info.reason || "بررسی فاکتور انجام نشد.";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally { create.disabled = false; }
+    });
+    card.append(status, check, create, link, copy, send);
   }
   async function mount(root, id, activeSection) {
     window.gpOrderShippingReceipts?.mount(root, id);

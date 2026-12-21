@@ -10,11 +10,10 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 baseline = {
-    "lib/staff-prices.php": "cb4f2253d0d18e697d44aaf82de00cb6a5ab72dd15ded2f84e876b0ca51f5eb0",
-    "lib/order-edit-review.php": "b4742c9cfc5e5ae4d4f55dab8796b724ee6ec8bad66d7282c588eaaf279b68b9",
-    "lib/invoice-link-route.php": "17f855a7c021edf92553d25cf7c466a958da04faef607f1a5ae2a90ba13bfbfd",
-    "assets/staff-prices.js": "2cf5f865504df833646100fa0a263b802046170d02211506c30abe3a6eda244b",
-    "assets/order-followup.js": "bd88afac4f5a4f7f6a85a231ff2a1e49f4b383d30ad7f4b70c0c4f5d0f4e7b8b"
+    "lib/irankish-order-payment.php": "da1efb1424ac02c3bc90c2afb50d05098abc0aed31c385864a82507dc42fa520",
+    "lib/invoice-link.php": "c18b5877a7d9b577da63ada2b50d6fdf3d88c26415456eef70a0fd482d2c4b42",
+    "lib/invoice-link-route.php": "b6ae1b192d49d355703300722429a2b191d4e84b36a9b60cedac3eafff587ae5",
+    "assets/order-followup.js": "a2f16996bca7418514f3cf3e97025fb50969f07ebb33971765240f36094044e6"
 }
 settings = json.loads((root / "config/portal-privacy-release.yaml").read_text())
 
@@ -37,12 +36,7 @@ with FTP_TLS(context=ssl.create_default_context(), timeout=settings["ftp_timeout
     page = "app.html"
     originals[page] = client.read(page)
     html = originals[page].decode("utf-8")
-    for old, new in (
-        ("`)}function addEditItem()", "`);window.mountStaffEdit(o)}function addEditItem()"),
-        ("items:getItems($('editItems'))", "...window.staffEditPayload()"),
-        ("staff-prices.js?v=1\"", "staff-prices.js?v=2\""),
-        ("order-followup.js?v=28\"", "order-followup.js?v=29\""),
-    ):
+    for old, new in [('order-followup.js?v=29"', 'order-followup.js?v=30"')]:
         if html.count(new) == 1 and old not in html:
             continue
         if html.count(old) != 1 or new in html:

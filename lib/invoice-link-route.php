@@ -8,12 +8,25 @@ $actor = auth();
 if (!array_intersect($actor['roles'] ?? [], ['admin','finance','sales']) || is_customer_user($actor)) fail('دسترسی مجاز نیست.', 403);
 if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') fail('درخواست معتبر نیست.', 415);
 $body = input();
+$check = ($body['check_only'] ?? false) === true;
 $send = isset($body['send_attempt']);
 if ($send && (!is_string($body['send_attempt']) || !preg_match('/^[a-f0-9]{20}$/D',$body['send_attempt']))) fail('شناسه معتبر نیست.',422);
-if (!is_array($body) || count($body)!==($send ? 2 : 1) || !is_int($body['order_id'] ?? null) || $body['order_id']<1) fail('سفارش معتبر نیست.',422);
+if (!is_array($body) || count($body)!==(($send || $check) ? 2 : 1) || !is_int($body['order_id'] ?? null) || $body['order_id']<1) fail('سفارش معتبر نیست.',422);
 require_once __DIR__.'/invoice-link.php';
 try {
     $id = $body['order_id'];
+    if ($check) {
+        $invoice = db(false, static function(array $state) use ($id): array {
+            foreach ($state['orders'] as $row) {
+                if ((int)$row['id'] === $id && empty($row['deleted'])) return $row;
+            }
+            return [];
+        });
+        if (!$invoice) fail('سفارش یافت نشد.',404);
+        $reason = GpInvoiceLink::rejection($invoice);
+        out(['eligible'=>$reason === null, 'reason'=>$reason, 'amount'=>$reason === null ? (int)$invoice['estimated_total'] : 0]);
+        return;
+    }
     if ($send) {
         require_once __DIR__.'/invoice-message.php';
         out(db(true,static function(array &$state) use ($id,$body,$actor): array {
@@ -33,11 +46,9 @@ try {
     $customer = (int)($selected['customer_id'] ?? 0);
     if ($customer < 1) fail('سفارش معتبر نیست.',404);
     if (!empty($selected['irankish_order_payment']['receipt'])) out(['paid'=>true]);
-    if (empty($selected['irankish_order_payment']['claim']) && !GpInvoiceLink::amount($selected)) {
-        if (empty($selected['estimated_total']) || empty($selected['requested_payment_method'])) {
-            fail('در ویرایش سفارش مبلغ را مشخص کنید و گزینهٔ تسویه کامل نقدی ایران‌کیش را فعال کنید.',422);
-        }
-        fail('مبلغ یا وضعیت فاکتور با تسویه نقدی کامل سازگار نیست. مبلغ و پرداخت‌های قبلی را بررسی کنید.',409);
+    if (empty($selected['irankish_order_payment']['claim'])) {
+        $reason = GpInvoiceLink::rejection($selected);
+        if ($reason !== null) fail($reason,409);
     }
     $phase = "gateway";
     $gateway = new GpIranKishWallet($client, Closure::fromCallable('db'));
