@@ -50,13 +50,22 @@ final class GpIranKishOrderPayment
         }
     }
 
+    /** Read only canonical positive decimal amounts. Never round, strip separators or cast floats. */
+    public static function positiveAmount($value): int
+    {
+        if (is_int($value)) return max(0, $value);
+        if (!is_string($value) || !preg_match('/^[1-9][0-9]{0,18}$/D', $value)) return 0;
+        $amount = (int)$value;
+        return (string)$amount === $value ? $amount : 0;
+    }
+
     /** Accept a bank confirmation only while the original order remains payable. */
     public static function staffCashAtCreation(array $order): bool
     {
-        $total = $order['staff_invoice_total'] ?? 0;
+        $total = self::positiveAmount($order['staff_invoice_total'] ?? null);
         return ($order['staff_cash_at_creation'] ?? false) === true
-            && is_int($total) && $total > 0 && ($order['estimated_total'] ?? null) === $total
-            && ($order['approved_total'] ?? null) === $total
+            && $total > 0 && self::positiveAmount($order['estimated_total'] ?? null) === $total
+            && self::positiveAmount($order['approved_total'] ?? null) === $total
             && ($order['approval_status'] ?? '') === 'تأیید شده'
             && ($order['status'] ?? '') === 'ثبت شده'
             && ($order['payment_status'] ?? '') === 'پرداخت نشده'
@@ -71,7 +80,7 @@ final class GpIranKishOrderPayment
         return empty($order['deleted']) && empty($order['approved_at']) && empty($payment['receipt'])
             && ($payment['amount'] ?? 0) > 0
             && in_array($order['status'] ?? '', ['در انتظار تأیید سفارش', 'ثبت شده'], true)
-            && ((self::staffCashAtCreation($order) && $payment['amount'] === $order['staff_invoice_total'])
+            && ((self::staffCashAtCreation($order) && $payment['amount'] === self::positiveAmount($order['staff_invoice_total']))
                 || !in_array($order['approval_status'] ?? '', ['تأیید شده', 'رد شده', 'تأیید نشد'], true));
     }
 
