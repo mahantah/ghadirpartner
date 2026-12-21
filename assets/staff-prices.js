@@ -1,7 +1,11 @@
 (() => {
   "use strict";
   const byId = id => document.getElementById(id);
-  const items = byId("items");
+  function mount(items, order = null) {
+  const editing = !!order;
+  const container = editing ? items.parentElement : byId("neworder");
+  const originalCustomer = editing ? Number(order.customer_id) : 0;
+  const initial = new Map((order?.items || []).map(row => [row.product, row]));
   if (!items) return;
   const money = n => n.toLocaleString("fa-IR") + " تومان";
   const summary = document.createElement("div");
@@ -15,12 +19,12 @@
   summary.append(total, " ", refresh);
   const cash = document.createElement("input");
   cash.type = "checkbox";
-  cash.id = "staffCashInvoice";
+  cash.id = editing ? "editStaffCash" : "staffCashInvoice";
   const label = document.createElement("label");
   label.append(cash, " تسویه کامل نقدی برای لینک ایران‌کیش");
   summary.append(document.createElement("br"),label);
   const manual = document.createElement("input");
-  manual.id = "manualInvoiceAmount";
+  manual.id = editing ? "editManualTotal" : "manualInvoiceAmount";
   manual.inputMode = "numeric";
   manual.dir = "ltr";
   manual.autocomplete = "off";
@@ -31,9 +35,20 @@
     update();
   });
   summary.append(document.createElement("br"),manual);
+  if (editing) {
+    const saved = Number(order.approved_total || order.estimated_total || 0);
+    cash.checked = !!order.staff_cash_at_creation;
+    if (order.staff_manual_invoice && saved) manual.value = String(saved);
+    if (saved) {
+      const label = document.createElement("p");
+      label.textContent = "مبلغ ثبت‌شده " + money(saved);
+      summary.prepend(label);
+    }
+  }
   items.after(summary);
-  let customer, prices = {}, generation = 0, message = "";
+  let customer = originalCustomer, prices = {}, generation = 0, message = "";
   function selectedCustomer() {
+    if (editing) return +byId("eocust").value;
     return (!byId("orderSubWrap").classList.contains("hidden") && +byId("orderSubCustomer").value) || +byId("ocust").value;
   }
   function update() {
@@ -60,7 +75,12 @@
         key === "serial_1_50" ? qty <= 50 : key === "serial_51_200" ? qty > 50 && qty <= 200 : true);
       const signature = JSON.stringify([generation,name,options]);
       if (box.dataset.signature !== signature) {
-        const previous = box.dataset.name === name && box.dataset.customer === String(customer) ? select.value : "";
+        let previous = box.dataset.name === name && box.dataset.customer === String(customer) ? select.value : "";
+        if (!message && options.length && !box.dataset.initialized) {
+          const saved = initial.get(name);
+          if (customer === originalCustomer && saved) previous = saved.price_key;
+          box.dataset.initialized = "1";
+        }
         select.replaceChildren(new Option(options.length ? "انتخاب نوع قیمت" : "نوع قیمت در دسترس نیست",""));
         for (const [key,p] of options) select.add(new Option(p.label + " · " + money(p.unit),key));
         select.value = options.some(([key]) => key===previous) ? previous : "";
@@ -112,25 +132,46 @@
   refresh.onclick = () => load(true);
   new MutationObserver(update).observe(items,{childList:true});
   for (const event of ["input","change","focusin","click"]) {
-    byId("neworder").addEventListener(event, () => { load(); update(); });
+    container.addEventListener(event, () => { load(); update(); });
   }
-  window.staffPriceItems = id => {
+  const collect = id => {
     if (manual.value) {
       if (id !== customer) { load(); throw Error("مشتری تغییر کرد. مبلغ را دوباره وارد کنید."); }
       if (!update()) throw Error(total.textContent);
       if (!window.confirm("مبلغ کل فاکتور " + money(Number(manual.value)) + " ثبت شود؟")) throw Error("ثبت لغو شد.");
       return getItems(items);
     }
-    if (!cash.checked && ![...items.querySelectorAll(".staff-price select")].some(s => s.value)) {
+    if (!order?.staff_invoice_total && !order?.staff_manual_invoice && !cash.checked && ![...items.querySelectorAll(".staff-price select")].some(s => s.value)) {
       return getItems(items);
     }
     if (id !== customer) { load(); throw Error("مشتری تغییر کرد. قیمت را دوباره انتخاب کنید."); }
     if (!update()) throw Error(total.textContent);
+    if (editing && !window.confirm(total.textContent + " — ذخیره شود؟")) throw Error("ویرایش لغو شد.");
     return [...items.querySelectorAll(".itemrow")].map(row => {
       const product = row.querySelector(".iprod").value.trim();
       const price_key = row.querySelector(".staff-price select").value;
       return {product, qty:+row.querySelector(".iqty").value, price_key, quoted_unit:prices[product]?.[price_key]?.unit};
     }).filter(x => x.product);
   };
-  load();
+  load(true);
+  if (!editing) window.staffPriceItems = collect;
+  else items.invoicePayload = () => {
+    if (!manual.value && message) throw Error(message);
+    const rows = collect(selectedCustomer());
+    const amount = Number(manual.value) || null;
+    return {items: rows, staff_priced: !!amount || rows.some(row => row.price_key),
+      manual_total: amount, staff_cash: cash.checked,
+      prior_total: Number(order.approved_total || order.estimated_total || 0)};
+  };
+  }
+  mount(byId("items"));
+  window.mountStaffEdit = order => {
+    const items = byId("editItems");
+    if (!items || order.purchase_items?.length || order.payment_status !== "پرداخت نشده" || order.status !== "ثبت شده") return;
+    mount(items, order);
+  };
+  window.staffEditPayload = () => {
+    const items = byId("editItems");
+    return items.invoicePayload ? items.invoicePayload() : {items:getItems(items)};
+  };
 })();

@@ -68,7 +68,16 @@ function gp_staff_order_edit_transaction(array $request, array $actor, callable 
     return db(true, static function (array &$state) use ($request, $actor, $edit): array {
         $index = idx($state['orders'], $request['id'] ?? 0);
         $before = $index >= 0 ? $state['orders'][$index] : null;
+        $priced = !empty($request['staff_priced']);
+        if ($before !== null && ($priced || isset($before['staff_invoice_total']))) {
+            require_once __DIR__.'/staff-prices.php';
+            if (!$priced) fail('برای ویرایش، قیمت فاکتور را دوباره انتخاب کنید.',422);
+            StaffPrices::checkEdit($state,$before,$request);
+        }
         $result = $edit($state);
+        if ($before !== null && $priced) {
+            StaffPrices::edit($state,$state['orders'][$index],$before,$request);
+        }
         if ($before !== null && GpOrderEditReview::record($before, $state['orders'][$index], now())) {
             $order = &$state['orders'][$index];
             hist($order, $actor['username'], 'سفارش ویرایش شد؛ تسویه و نحوه ارسال دوباره بررسی شوند.');

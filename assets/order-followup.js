@@ -629,7 +629,7 @@
 
   function invoiceLink(panel, id) {
     const card = section(panel, "پرداخت فاکتور با ایران‌کیش");
-    const status = element("p", "برای سفارش نقدی پرداخت‌نشده، پیش از تأیید نهایی.");
+    const status = element("p", "برای فاکتور نقدی پرداخت‌نشده، مبلغ و روش تسویه را در ویرایش سفارش بررسی کنید.");
     status.setAttribute("role", "status");
     const link = element("input");
     link.readOnly = true;
@@ -677,7 +677,7 @@
           status.textContent = "پرداخت قبلاً تأیید شده است.";
           return;
         }
-        const remaining = result.expires * 1000 - Date.now();
+        const remaining = Number.isInteger(result.valid_for) ? result.valid_for * 1000 : result.expires * 1000 - Date.now();
         if (!/^\/partners\/api\/orders\/irankish\/launch\?id=[a-f0-9]{20}$/.test(result.path)
             || !Number.isSafeInteger(result.amount) || result.amount <= 0 || !(remaining > 0))
           throw new Error("لینک معتبر دریافت نشد.");

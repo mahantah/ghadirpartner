@@ -10,9 +10,11 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 baseline = {
-    "lib/irankish-order-payment.php": "739f276ea79ae7c8a4227070fa8a0ed99b2fdea839b1110d33f2cb6683701484",
-    "lib/invoice-link.php": "3b2ce7c3d7fd6ac291b3f50c55bfe9fd401f156c2cc773ada1d02287064bf291",
-    "lib/staff-prices.php": "3ef550ff358b978265cc7ffea70518749f9a3994d70e4796ba9c7cc49fe2e991"
+    "lib/staff-prices.php": "cb4f2253d0d18e697d44aaf82de00cb6a5ab72dd15ded2f84e876b0ca51f5eb0",
+    "lib/order-edit-review.php": "b4742c9cfc5e5ae4d4f55dab8796b724ee6ec8bad66d7282c588eaaf279b68b9",
+    "lib/invoice-link-route.php": "17f855a7c021edf92553d25cf7c466a958da04faef607f1a5ae2a90ba13bfbfd",
+    "assets/staff-prices.js": "2cf5f865504df833646100fa0a263b802046170d02211506c30abe3a6eda244b",
+    "assets/order-followup.js": "bd88afac4f5a4f7f6a85a231ff2a1e49f4b383d30ad7f4b70c0c4f5d0f4e7b8b"
 }
 settings = json.loads((root / "config/portal-privacy-release.yaml").read_text())
 
@@ -32,6 +34,23 @@ with FTP_TLS(context=ssl.create_default_context(), timeout=settings["ftp_timeout
             if hashlib.sha256(data).hexdigest() != baseline[name]:
                 raise RuntimeError("Unexpected pricing baseline: " + name)
             changed.append(name)
+    page = "app.html"
+    originals[page] = client.read(page)
+    html = originals[page].decode("utf-8")
+    for old, new in (
+        ("`)}function addEditItem()", "`);window.mountStaffEdit(o)}function addEditItem()"),
+        ("items:getItems($('editItems'))", "...window.staffEditPayload()"),
+        ("staff-prices.js?v=1\"", "staff-prices.js?v=2\""),
+        ("order-followup.js?v=28\"", "order-followup.js?v=29\""),
+    ):
+        if html.count(new) == 1 and old not in html:
+            continue
+        if html.count(old) != 1 or new in html:
+            raise RuntimeError("Unexpected edit form layout")
+        html = html.replace(old,new)
+    candidates[page] = html.encode("utf-8")
+    if candidates[page] != originals[page]:
+        changed.append(page)
     if sys.argv[1] == "apply":
         replaced = []
         try:

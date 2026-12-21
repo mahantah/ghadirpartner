@@ -38,6 +38,54 @@ final class StaffPrices
         return [(int)$order['customer_id'],array_map(static fn($row)=>[$row['product'],(int)$row['qty']],$order['items'])];
     }
 
+    public static function failedAttempt(array $state, array $order): bool
+    {
+        $online = $order['irankish_order_payment'] ?? [];
+        return !empty($online['invoice_link']) && !empty($online['attempt'])
+            && empty($online['claim']) && empty($online['receipt'])
+            && !isset($state['irankish_wallet_payments'][$online['attempt']])
+            && empty($order['credit_checkout']['credit_reserved'])
+            && empty($order['credit_checkout']['wallet_reserved']);
+    }
+
+    public static function checkEdit(array $state, array $before, array $request): void
+    {
+        if (($before['status'] ?? '') !== 'ثبت شده' || ($before['payment_status'] ?? '') !== 'پرداخت نشده'
+            || ($before['approval_status'] ?? '') !== 'تأیید شده' || !empty($before['deleted'])
+            || !empty($before['approved_at']) || !empty($before['purchase_items'])
+            || !empty($before['native_settlement']) || !empty($before['invoice_amendment'])
+            || !empty($before['payment_details']) || !empty($before['order_receipt_reviews'])
+            || !empty($before['credit_repayments']) || !empty($before['wallet_payment'])
+            || !empty($before['wallet_amount']) || !empty($before['agent_settlement_review'])
+            || !in_array($before['payment_method'] ?? '', ['', 'cash','نقدی'],true)
+            || !in_array($before['requested_payment_method'] ?? '', ['', 'cash'],true)) {
+            fail('امکان تغییر قیمت این سفارش وجود ندارد.',409);
+        }
+        if (($request['prior_total'] ?? null) !== (int)(($before['approved_total'] ?? 0) ?: ($before['estimated_total'] ?? 0))) {
+            fail('مبلغ تغییر کرده است. سفارش را دوباره باز کنید.',409);
+        }
+        if ((!empty($before['irankish_order_payment']) || !empty($before['credit_checkout'])) && !self::failedAttempt($state,$before)) {
+            fail('ابتدا وضعیت پرداخت ایران‌کیش را مشخص کنید. مبلغ سفارش دارای درخواست پرداخت قابل تغییر نیست.',409);
+        }
+    }
+
+    public static function edit(array $state, array &$order, array $before, array $request): void
+    {
+        if ($order['id'] !== $before['id'] || !empty($order['approved_at'])
+            || ($order['payment_status'] ?? '') !== 'پرداخت نشده') fail('وضعیت سفارش تغییر کرده است.',409);
+        if (self::failedAttempt($state,$before)) unset($order['irankish_order_payment'],$order['credit_checkout']);
+        unset($order['staff_manual_invoice'],$order['staff_invoice_total'],$order['staff_cash_at_creation']);
+        if (!empty($before['staff_cash_at_creation'])) unset($order['requested_payment_method']);
+        $order['approved_total'] = null;
+        try {
+            self::apply($state,$order,$request);
+        } catch (DomainException $error) {
+            fail($error->getMessage(),422);
+        }
+        $order['approved_total'] = $order['estimated_total'];
+        if (!empty($order['staff_invoice_total'])) $order['staff_cash_at_creation'] = true;
+    }
+
     public static function apply(array $state, array &$order, array $request): void
     {
         $id = (int)$order['customer_id'];
