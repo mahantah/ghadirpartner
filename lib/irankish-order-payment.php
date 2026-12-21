@@ -59,7 +59,21 @@ final class GpIranKishOrderPayment
         return (string)$amount === $value ? $amount : 0;
     }
 
-    /** Accept a bank confirmation only while the original order remains payable. */
+    private const SHIPPING = [
+        'در حال آماده سازی','در حال آماده‌سازی','آماده‌سازی','آماده سازی',
+        'آماده ارسال','ارسال شد','ارسال شده','ارسال‌شده',
+    ];
+
+    public static function stageAllowed(array $order): bool
+    {
+        if (!empty($order['returns']) || !empty($order['exchanges']) || !empty($order['customer_credit_cancel'])
+            || !empty($order['cancelled_at']) || !empty($order['canceled_at'])) return false;
+        $stage = $order['status'] ?? '';
+        return in_array($stage, ['در انتظار تأیید سفارش','ثبت شده'], true)
+            || in_array($stage, self::SHIPPING, true);
+    }
+
+    /** A manually priced cash invoice may proceed through dispatch without losing its original amount. */
     public static function staffCashAtCreation(array $order): bool
     {
         $total = self::positiveAmount($order['staff_invoice_total'] ?? null);
@@ -67,7 +81,7 @@ final class GpIranKishOrderPayment
             && $total > 0 && self::positiveAmount($order['estimated_total'] ?? null) === $total
             && self::positiveAmount($order['approved_total'] ?? null) === $total
             && ($order['approval_status'] ?? '') === 'تأیید شده'
-            && ($order['status'] ?? '') === 'ثبت شده'
+            && self::stageAllowed($order) && ($order['status'] ?? '') !== 'در انتظار تأیید سفارش'
             && ($order['payment_status'] ?? '') === 'پرداخت نشده'
             && ($order['requested_payment_method'] ?? '') === 'cash'
             && empty($order['approved_at']) && empty($order['invoice_amendment'])
@@ -79,7 +93,14 @@ final class GpIranKishOrderPayment
         $payment = $order['irankish_order_payment'] ?? [];
         return empty($order['deleted']) && empty($order['approved_at']) && empty($payment['receipt'])
             && ($payment['amount'] ?? 0) > 0
-            && in_array($order['status'] ?? '', ['در انتظار تأیید سفارش', 'ثبت شده'], true)
+            && self::stageAllowed($order)
+            && (!in_array($order['status'], self::SHIPPING, true)
+                || (self::staffCashAtCreation($order) && !empty($payment['invoice_link'])
+                    && empty($order['wallet_amount']) && empty($order['wallet_payment'])
+                    && empty($order['credit_repayments']) && empty($order['agent_settlement_review'])
+                    && empty($order['native_settlement']['credit_amount'])
+                    && empty($order['native_settlement']['check_amount'])
+                    && empty($order['native_settlement']['wallet_amount'])))
             && ((self::staffCashAtCreation($order) && $payment['amount'] === self::positiveAmount($order['staff_invoice_total']))
                 || !in_array($order['approval_status'] ?? '', ['تأیید شده', 'رد شده', 'تأیید نشد'], true));
     }

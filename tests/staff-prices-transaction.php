@@ -66,7 +66,9 @@ $db = static function($write,$fn) use (&$state) {
     return $response;
 };
 $gateway = new GpIranKishWallet($client,$db);
+$state['orders'][0]['status']='در حال آماده سازی';
 $attempt=$gateway->startOrder(45,1,'2026-12-21',true);
+$state['orders'][0]['status']='ارسال شد';
 if (($gateway->orderLaunch($attempt['id'])['token']??null)!=='fixture') throw new LogicException('Launch');
 echo " Invoice launch passed.";
 

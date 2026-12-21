@@ -22,7 +22,8 @@ final class GpInvoiceLink
         if (!empty($payment['receipt'])) return 'پرداخت ایران‌کیش قبلاً تأیید شده است.';
         if (!empty($payment['claim'])) return 'پرداخت قبلی در حال بررسی است. لینک جدید صادر نمی‌شود.';
         if (($order['payment_status'] ?? '') !== 'پرداخت نشده') return 'وضعیت فاکتور «پرداخت نشده» نیست. گردش پرداخت‌ها را بررسی کنید.';
-        if (!in_array($order['status'] ?? '', ['در انتظار تأیید سفارش','ثبت شده'], true))
+        if (!empty($order['returns']) || !empty($order['exchanges'])) return 'برای سفارش دارای مرجوعی یا تعویض لینک پرداخت صادر نمی‌شود.';
+        if (!GpIranKishOrderPayment::stageAllowed($order))
             return 'مرحلهٔ سفارش برای پرداخت آنلاین مجاز نیست.';
         if (!empty($order['approved_at'])) return 'فاکتور قبلاً تأیید نهایی شده است. ابتدا وضعیت مالی را بررسی کنید.';
         if (in_array($order['approval_status'] ?? '', ['رد شده','تأیید نشد'],true)) return 'سفارش رد شده است.';
@@ -62,7 +63,17 @@ final class GpInvoiceLink
         if ($summary && ($summary['cash_remaining'] !== $total || $summary['wallet_amount'] !== 0))
             return 'مانده نقدی با مبلغ فاکتور برابر نیست. مبالغ پرداخت یا رزرو شده را بررسی کنید.';
         $order['irankish_order_payment']['amount'] = $total;
+        $order['irankish_order_payment']['invoice_link'] = true;
         return (new GpIranKishOrderPayment())->payable($order) ? null : 'وضعیت تأیید سفارش اجازه صدور لینک جدید نمی‌دهد.';
+    }
+
+    /** Only the verified receipt is exposed, never a token, claim or attempt. */
+    public static function receipt(array $order): ?array
+    {
+        $receipt = $order['irankish_order_payment']['receipt'] ?? [];
+        $amount = GpIranKishOrderPayment::positiveAmount($receipt['amount'] ?? null);
+        if (!$amount || empty($receipt['reference'])) return null;
+        return ['amount'=>$amount, 'reference'=>(string)$receipt['reference'], 'at'=>(string)($receipt['at'] ?? '')];
     }
 
     public static function prepare(array &$order): int
