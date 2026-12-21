@@ -627,6 +627,75 @@
     return allowed() ? [requestsSection, "درخواست‌ها و تغییرات"] : null;
   }
 
+  function invoiceLink(panel, id) {
+    const card = section(panel, "پرداخت فاکتور با ایران‌کیش");
+    const status = element("p", "برای سفارش نقدی پرداخت‌نشده، پیش از تأیید نهایی.");
+    status.setAttribute("role", "status");
+    const link = element("input");
+    link.readOnly = true;
+    link.dir = "ltr";
+    link.setAttribute("aria-label", "لینک پرداخت ایران‌کیش");
+    link.setAttribute('style', 'width:100%');
+    const copy = button("کپی لینک پرداخت", async () => {
+      try {
+        await navigator.clipboard.writeText(link.value);
+        copy.textContent = "لینک کپی شد";
+      } catch {
+        link.focus();
+        link.select();
+        copy.textContent = "لینک را دستی کپی کنید";
+      }
+    });
+    const send = button("ارسال درخواست پرداخت به اپ مشتری", async () => {
+      const url = link.value;
+      if (!url || !window.confirm("درخواست پرداخت همین فاکتور به مرکز پیام مشتری ارسال شود؟")) return;
+      try {
+        const response = await request(endpoint + "/invoice-link", {
+          order_id:Number(id), send_attempt:new URL(url).searchParams.get("id"),
+        });
+        if (link.value === url && response.sent) {
+          send.hidden = true;
+          status.textContent += response.duplicate ? " · قبلاً ارسال شده" : " · به مرکز پیام مشتری ارسال شد";
+        }
+      } catch (error) {
+        if (link.value === url) status.textContent = error.message;
+      }
+    });
+    let expiry;
+    const hide = () => {
+      if (expiry) clearTimeout(expiry);
+      link.value = "";
+      link.hidden = copy.hidden = send.hidden = true;
+    };
+    hide();
+    const create = button("دریافت لینک پرداخت", async () => {
+      hide();
+      status.textContent = "در حال بررسی فاکتور…";
+      try {
+        const result = await request(endpoint + "/invoice-link", {order_id: Number(id)});
+        if (result.paid) {
+          status.textContent = "پرداخت قبلاً تأیید شده است.";
+          return;
+        }
+        const remaining = result.expires * 1000 - Date.now();
+        if (!/^\/partners\/api\/orders\/irankish\/launch\?id=[a-f0-9]{20}$/.test(result.path)
+            || !Number.isSafeInteger(result.amount) || result.amount <= 0 || !(remaining > 0))
+          throw new Error("لینک معتبر دریافت نشد.");
+        link.value = location.origin + result.path;
+        status.textContent = "مبلغ قابل پرداخت " + money(result.amount) + " — معتبر تا " +
+          new Date(result.expires * 1000).toLocaleTimeString("fa-IR");
+        copy.textContent = "کپی لینک پرداخت";
+        link.hidden = copy.hidden = send.hidden = false;
+        expiry = setTimeout(() => {
+          hide();
+          status.textContent = "مهلت لینک تمام شد. دوباره وضعیت فاکتور را بررسی کنید.";
+        }, remaining);
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+    card.append(status, create, link, copy, send);
+  }
   async function mount(root, id, activeSection) {
     window.gpOrderShippingReceipts?.mount(root, id);
     const overviewPanel = root?.querySelector('[data-od2-panel="overview"]');
@@ -648,6 +717,7 @@
     }
     const correction = section(requests, "درخواست مشتری");
     correction.dataset.orderFollowupMounted = "";
+    if (!inline && payment !== requests) invoiceLink(payment, id);
     const credit = has("finance") ? section(payment, "بررسی فیش‌ها") : null;
     if (credit) credit.tabIndex = -1;
     if (credit && overview && !inline) payment.prepend(credit);

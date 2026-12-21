@@ -101,3 +101,33 @@ test("only admins can open the existing cancellation flow from a pending order",
     assert.deepEqual(calls, admin ? [42] : []);
   }
 });
+
+test("invoice link posts only the selected order, copies the public URL and expires", async () => {
+  const root = new Element("main");
+  const payment = new Element('[data-od2-panel="payment"]');
+  root.append(new Element('[data-od2-panel="overview"]'), payment, new Element('[data-od2-panel="requests"]'));
+  const window = {};
+  let expire, copied, body;
+  const path = "/partners/api/orders/irankish/launch?id=" + "a".repeat(20);
+  vm.runInNewContext(source, {
+    window, has: role => role === "finance", location: {origin: "https://example.test"},
+    document: {getElementById: () => null, createElement: tag => new Element(tag)},
+    navigator: {clipboard: {writeText: async value => {copied = value;}}},
+    setTimeout(fn) {expire = fn; return 1;}, clearTimeout() {},
+    fetch: async (url, options) => {
+      if (!url.endsWith("/invoice-link")) return {ok:true, text: async () => "{}"};
+      body = JSON.parse(options.body);
+      return {ok:true, text: async () => JSON.stringify({amount:250, path, expires: Date.now()/1000 + 600})};
+    },
+  });
+  await window.gpOrderFollowup.mount(root, 74, "payment");
+  const copy = payment.find(n => n.textContent === "کپی لینک پرداخت");
+  assert(copy.hidden);
+  await payment.find(n => n.textContent === "دریافت لینک پرداخت").click();
+  assert.deepEqual(body, {order_id:74});
+  assert(!copy.hidden);
+  await copy.click();
+  assert.equal(copied, "https://example.test" + path);
+  expire();
+  assert(copy.hidden);
+});

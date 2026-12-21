@@ -63,7 +63,13 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ] && git diff --name-only "$BEFORE" HEAD | grep -Fxq '.github/workflows/release-combined-cheque.yml'; then
+          if [ "$GITHUB_EVENT_NAME" = push ] && git diff --name-only "$BEFORE" HEAD | grep -Fxq 'scripts/stage-staff-prices.cjs'; then
+            node --test tests/order-amendment-entry.test.js
+            php tests/irankish-wallet.php
+            php tests/invoice-link.php
+            php tests/staff-prices.php
+            python3 scripts/release-staff-prices.py apply
+          elif [ "$GITHUB_EVENT_NAME" = push ] && git diff --name-only "$BEFORE" HEAD | grep -Fxq '.github/workflows/release-combined-cheque.yml'; then
             python3 scripts/release-combined-cheque.py apply
           else
             python3 -u scripts/release-portal-phase-one.py apply
