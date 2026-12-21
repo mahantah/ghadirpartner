@@ -144,17 +144,18 @@ final class GpIranKishWallet
     }
 
     /** Create or resume the bank attempt for the order's exact saved online allocation. */
-    public function startOrder(int $customerId, int $orderId, string $now): array
+    public function startOrder(int $customerId, int $orderId, string $now, bool $invoiceLink = false): array
     {
         $this->recheckOrder($customerId, $orderId, $now);
         $orders = new GpIranKishOrderPayment();
         $time = time();
         $id = bin2hex(random_bytes(10));
-        $attempt = ($this->database)(true, function (array &$state) use ($orders, $customerId, $orderId, $id, $time, $now): array {
+        $attempt = ($this->database)(true, function (array &$state) use ($orders, $customerId, $orderId, $id, $time, $now, $invoiceLink): array {
             $index = $orders->index($state, $orderId, $customerId);
             $order = &$state['orders'][$index];
             $online = &$order['irankish_order_payment'];
             if (!empty($online['receipt'])) return ['confirmed' => true];
+            if ($invoiceLink) GpInvoiceLink::prepare($order);
             if (!$orders->payable($order) || !empty($online['claim'])) {
                 throw new DomainException('پرداخت جدید برای این سفارش در دسترس نیست. وضعیت پرداخت را بررسی کنید.', 409);
             }
@@ -228,6 +229,10 @@ final class GpIranKishWallet
             }
             $online = $order['irankish_order_payment'] ?? [];
             if (!$orders->payable($order) || !empty($online['claim']) || ($online['attempt'] ?? '') !== $id) return null;
+            if (!empty($online["invoice_link"])) {
+                require_once __DIR__."/invoice-link.php";
+                if (GpInvoiceLink::amount($order) !== $attempt["amount"]) return null;
+            }
             return ['url' => $this->client->paymentUrl(), 'token' => $attempt['token']];
         });
     }
@@ -356,6 +361,10 @@ final class GpIranKishWallet
             if (($online['claim'] ?? null) === $id) return true;
             if (!empty($online['claim']) || ($online['attempt'] ?? '') !== $id || $online['amount'] !== $payment['amount']) {
                 return false;
+            }
+            if (!empty($online["invoice_link"])) {
+                require_once __DIR__."/invoice-link.php";
+                if (GpInvoiceLink::amount($order) !== $payment["amount"]) return false;
             }
             $online['claim'] = $id;
             return true;

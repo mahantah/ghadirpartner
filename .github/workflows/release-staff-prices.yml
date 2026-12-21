@@ -1,0 +1,37 @@
+name: Inspect and release staff invoices
+on:
+  pull_request:
+    paths: ['scripts/*staff-prices*', 'lib/invoice-*.php', 'assets/staff-prices.js', '.github/workflows/release-staff-prices.yml']
+  push:
+    branches: [main]
+    paths: ['scripts/*staff-prices*', 'lib/invoice-*.php', 'assets/staff-prices.js', '.github/workflows/release-staff-prices.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ghadirpartner-production-web
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.4'
+          coverage: none
+      - name: Validate policy and inspect live code
+        run: |
+          node --test tests/order-amendment-entry.test.js
+          php tests/irankish-wallet.php
+          php tests/invoice-link.php
+          php tests/staff-prices.php
+          python3 scripts/release-staff-prices.py inspect
+      - name: Install reviewed staff invoices
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: python3 scripts/release-staff-prices.py apply

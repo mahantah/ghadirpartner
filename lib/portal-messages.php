@@ -107,10 +107,11 @@ final class GpPortalMessages
         foreach (array_reverse($state['portal_messages'] ?? []) as $message) {
             if ($message['app'] && isset($message['targets'][$customerId])) {
                 $items[] = [
-                    'id' => 'staff:'.$message['id'], 'kind' => 'staff', 'title' => $message['title'],
+                    'id' => 'staff:'.$message['id'], 'kind' => isset($message['invoice_order_id']) ? 'order' : 'staff', 'title' => $message['title'],
                     'body' => $message['body'], 'created_at' => $message['created_at'],
                     'read' => $message['targets'][$customerId]['read_at'] !== null,
                 ];
+                if (isset($message['invoice_order_id'])) $items[count($items)-1]['order_id'] = $message['invoice_order_id'];
             }
         }
         return $items;
