@@ -23,6 +23,11 @@ try {
             return [];
         });
         if (!$invoice) fail('سفارش یافت نشد.',404);
+        $receipt = GpInvoiceLink::receipt($invoice);
+        if ($receipt !== null) {
+            out(['paid'=>true,'eligible'=>false,'receipt'=>$receipt]);
+            return;
+        }
         $reason = GpInvoiceLink::rejection($invoice);
         out(['eligible'=>$reason === null, 'reason'=>$reason, 'amount'=>$reason === null ? (int)$invoice['estimated_total'] : 0]);
         return;
@@ -45,7 +50,7 @@ try {
     });
     $customer = (int)($selected['customer_id'] ?? 0);
     if ($customer < 1) fail('سفارش معتبر نیست.',404);
-    if (!empty($selected['irankish_order_payment']['receipt'])) out(['paid'=>true]);
+    if (!empty($selected['irankish_order_payment']['receipt'])) out(['paid'=>true,'receipt'=>GpInvoiceLink::receipt($selected)]);
     if (empty($selected['irankish_order_payment']['claim'])) {
         $reason = GpInvoiceLink::rejection($selected);
         if ($reason !== null) fail($reason,409);

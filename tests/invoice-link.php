@@ -78,4 +78,25 @@ include __DIR__.'/../lib/invoice-link-route.php';
 if ($inspection['eligible'] || !$inspection['reason'] || $inspection['amount']!==0) throw new LogicException('Paid check');
 echo " Read-only route passed.";
 
+
+foreach (['در حال آماده سازی','در حال آماده‌سازی','آماده ارسال','ارسال شد','ارسال شده'] as $stage) {
+    $cashInvoice = ['status'=>$stage]+$original;
+    unset($cashInvoice['irankish_order_payment'],$cashInvoice['credit_checkout']);
+    if (GpInvoiceLink::prepare($cashInvoice)!==46500000 || !(new GpIranKishOrderPayment())->payable($cashInvoice))
+        throw new LogicException('Stage failed: '.$stage);
+    include __DIR__.'/../lib/invoice-link-route.php';
+    if (!$inspection['eligible']) throw new LogicException('Preview blocked');
+    foreach ([['status'=>'لغو شد'],['status'=>'تحویل شد'],['returns'=>[['qty'=>1]]],['exchanges'=>[['qty'=>1]]],
+        ['payment_status'=>'تسویه کامل'],['payment_status'=>'بیعانه'],['customer_credit_cancel'=>['at'=>'today']],
+        ['native_settlement'=>['wallet_amount'=>100]],['staff_cash_at_creation'=>false],['approved_total'=>1]] as $bad) {
+        $blocked=$bad+$cashInvoice;
+        if (GpInvoiceLink::amount($blocked) || (new GpIranKishOrderPayment())->payable($blocked))
+            throw new LogicException('Unsafe shipping stage payment');
+    }
+}
+$cashInvoice['irankish_order_payment']['receipt']=['amount'=>46500000,'reference'=>'0000123456','at'=>'2026-12-21 12:13:14','token'=>'hidden'];
+include __DIR__.'/../lib/invoice-link-route.php';
+if (!$inspection['paid'] || $inspection['eligible'] || $inspection['receipt']!==['amount'=>46500000,'reference'=>'0000123456','at'=>'2026-12-21 12:13:14']
+    || GpInvoiceLink::amount($cashInvoice) || (new GpIranKishOrderPayment())->payable($cashInvoice)) throw new LogicException('Receipt mismatch');
+echo ' Shipping stages, return guards and verified receipt passed.';
 ob_end_flush();

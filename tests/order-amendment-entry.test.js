@@ -107,7 +107,7 @@ test("invoice link posts only the selected order, copies the public URL and expi
   const payment = new Element('[data-od2-panel="payment"]');
   root.append(new Element('[data-od2-panel="overview"]'), payment, new Element('[data-od2-panel="requests"]'));
   const window = {};
-  let expire, copied, body;
+  let expire, copied, body, paid = false;
   const path = "/partners/api/orders/irankish/launch?id=" + "a".repeat(20);
   vm.runInNewContext(source, {
     window, has: role => role === "finance", location: {origin: "https://example.test"},
@@ -117,6 +117,9 @@ test("invoice link posts only the selected order, copies the public URL and expi
     fetch: async (url, options) => {
       if (!url.endsWith("/invoice-link")) return {ok:true, text: async () => "{}"};
       body = JSON.parse(options.body);
+      if (body.check_only && paid) return {ok:true, text:async () => JSON.stringify({
+        paid:true, receipt:{amount:250,reference:"000123",at:"2026-12-21 12:00:00"}
+      })};
       if (body.check_only) return {ok:true, text: async () => JSON.stringify({eligible:false,reason:"fixture reason"})};
       return {ok:true, text: async () => JSON.stringify({amount:250, path, expires: Date.now()/1000 + 600})};
     },
@@ -135,4 +138,9 @@ test("invoice link posts only the selected order, copies the public URL and expi
   assert.equal(copied, "https://example.test" + path);
   expire();
   assert(copy.hidden);
+  paid = true;
+  await payment.find(n => n.textContent === "بررسی فاکتور بدون صدور لینک").click();
+  assert(payment.find(n => n.textContent === "پرداخت موفق ایران‌کیش"));
+  assert(payment.find(n => n.textContent === "۰۰۰۱۲۳"));
+  assert(payment.find(n => n.textContent === "دریافت لینک پرداخت").hidden);
 });

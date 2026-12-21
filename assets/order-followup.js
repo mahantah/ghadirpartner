@@ -668,6 +668,20 @@
       link.hidden = copy.hidden = send.hidden = true;
     };
     hide();
+    function paid(receipt) {
+      hide();
+      create.hidden = true;
+      status.replaceChildren(element("strong", "پرداخت موفق ایران‌کیش"));
+      status.firstElementChild && status.firstElementChild.setAttribute("style","color:#047857");
+      if (!receipt) return;
+      const digits = value => String(value).replace(/[0-9]/g,d => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+      const reference = element("bdi",digits(receipt.reference));
+      reference.setAttribute("dir","ltr");
+      const date = receipt.at && typeof jalaliDateTime === "function" ? jalaliDateTime(receipt.at) : receipt.at;
+      status.append(element("br"),element("span","مبلغ پرداخت‌شده " + money(receipt.amount)),
+        element("br"),element("span","شماره پیگیری "),reference);
+      if (date) status.append(element("br"),element("span","زمان تأیید " + digits(date)));
+    }
     const create = button("دریافت لینک پرداخت", async () => {
       hide();
       check.disabled = true;
@@ -675,7 +689,7 @@
       try {
         const result = await request(endpoint + "/invoice-link", {order_id: Number(id)});
         if (result.paid) {
-          status.textContent = "پرداخت قبلاً تأیید شده است.";
+          paid(result.receipt);
           return;
         }
         const remaining = Number.isInteger(result.valid_for) ? result.valid_for * 1000 : result.expires * 1000 - Date.now();
@@ -700,6 +714,8 @@
       status.textContent = "در حال بررسی مبلغ و وضعیت فاکتور…";
       try {
         const info = await request(endpoint + "/invoice-link", {order_id:Number(id), check_only:true});
+        if (info.paid) return paid(info.receipt);
+        create.hidden = false;
         if (!info.eligible) hide();
         status.textContent = info.eligible ? "مبلغ قابل پرداخت " + money(info.amount) + " است. لینکی صادر نشد."
           : info.reason || "بررسی فاکتور انجام نشد.";
@@ -708,6 +724,17 @@
       } finally { create.disabled = false; }
     });
     card.append(status, check, create, link, copy, send);
+    // Fetch once on opening the payment tab. A check never creates a bank request.
+    if (typeof MutationObserver !== "undefined" && panel.dataset.od2Panel === "payment") {
+      const observer = new MutationObserver(inspect);
+      function inspect() {
+        if (panel.hidden || !panel.isConnected) return;
+        observer.disconnect();
+        if (!create.disabled && !check.disabled) check.click();
+      }
+      observer.observe(panel, {attributes:true,attributeFilter:["hidden"]});
+      inspect();
+    }
   }
   async function mount(root, id, activeSection) {
     window.gpOrderShippingReceipts?.mount(root, id);
