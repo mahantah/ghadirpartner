@@ -41,6 +41,14 @@ class ManualOrderInspection:
                     0 <= loader_position < route.start()
                 )
                 region = source[route.start() : route.start() + 1800]
+                if path == "index.php":
+                    block = region + source[route.start()+1800:route.start()+4800]
+                    block = block.split("staffPricedOrderDb(",1)[-1].split("});",1)[0]
+                    for key in ("id","order_id","number","customer_id","payment_method","requested_payment_method","payment_status","items","qty","estimated_total","approved_total","native_settlement","credit_checkout"):
+                        facts["sets_"+key] = bool(re.search(r"['\"]"+key+r"['\"]\s*(?:\])?\s*=",block))
+                    for marker in ("پرداخت نشده","تسویه نشده","ثبت شده","در انتظار تأیید سفارش","نقدی","return $o;","return $order;","return [","return[","return array","out(","fail(","staff_priced"):
+                        facts["contains_"+marker] = marker in block
+                    facts["returns_id"] = bool(re.search(r"return\s*\[[^;]*['\"]id['\"]",block))
                 facts["guard_is_in_order_callback"] = bool(
                     re.search(
                         r"db\(true,\s*function\([^)]*\).*?GP_ORDER_INTAKE_TRANSACTION",
