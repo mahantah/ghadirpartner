@@ -49,6 +49,12 @@ class ManualOrderInspection:
                     for marker in ("پرداخت نشده","تسویه نشده","ثبت شده","در انتظار تأیید سفارش","نقدی","return $o;","return $order;","return [","return[","return array","out(","fail(","staff_priced"):
                         facts["contains_"+marker] = marker in block
                     facts["returns_id"] = bool(re.search(r"return\s*\[[^;]*['\"]id['\"]",block))
+                    for field in ("payment_method","approved_total","estimated_total","payment_status","status","customer_id","qty"):
+                        match = re.search(r"['\"]"+field+r"['\"]\s*=>\s*([^,\n]{1,85})",block)
+                        value = match.group(1).strip() if match else ""
+                        facts["default_"+field] = value if re.fullmatch(r"""(?:['"][\u0600-\u06ff\s\u200c\-a-z_]{0,35}['"]|null|0|false)""",value) else "computed"
+                    facts["uses_compact"] = "compact(" in block
+                    facts["uses_input"] = "input()" in block
                 facts["guard_is_in_order_callback"] = bool(
                     re.search(
                         r"db\(true,\s*function\([^)]*\).*?GP_ORDER_INTAKE_TRANSACTION",
