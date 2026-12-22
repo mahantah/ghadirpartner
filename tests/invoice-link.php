@@ -59,7 +59,7 @@ echo " Eligibility and exact decimal checks passed.";
 
 function auth(){return ['roles'=>['finance']];}
 function is_customer_user($user){return false;}
-function input(){return ['order_id'=>999,'check_only'=>true];}
+function input(){return ['order_id'=>999,($GLOBALS['action'] ?? 'check_only')=>true];}
 function db($write,$read) {
     global $cashInvoice;
     if ($write) throw new LogicException('Unexpected write');
@@ -99,4 +99,11 @@ include __DIR__.'/../lib/invoice-link-route.php';
 if (!$inspection['paid'] || $inspection['eligible'] || $inspection['receipt']!==['amount'=>46500000,'reference'=>'0000123456','at'=>'2026-12-21 12:13:14']
     || GpInvoiceLink::amount($cashInvoice) || (new GpIranKishOrderPayment())->payable($cashInvoice)) throw new LogicException('Receipt mismatch');
 echo ' Shipping stages, return guards and verified receipt passed.';
+$action='recheck';
+include __DIR__.'/../lib/invoice-link-route.php';
+if (empty($inspection['paid'])) throw new LogicException('Saved receipt recheck');
+$cashInvoice=$original;
+unset($cashInvoice['irankish_order_payment']);
+include __DIR__.'/../lib/invoice-link-route.php';
+if ($inspection['paid']!==false || empty($inspection['reason'])) throw new LogicException('Attempt missing');
 ob_end_flush();

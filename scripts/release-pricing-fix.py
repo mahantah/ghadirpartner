@@ -10,10 +10,10 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 baseline = {
-    "lib/irankish-order-payment.php": "b2f8cafa67b4fefc0b5a0b5cd11bb9d67432c2bc89d452cef3e8af36e7d0e443",
-    "lib/invoice-link.php": "eb7675ba9894c1d4304864eb734e01b85dc83cbd9038e00cbf91d2cf6fba0898",
-    "lib/invoice-link-route.php": "d8f0b2a9b5131c2da21d4d6c4cbdb9f7c6a7a1ac34fe98a98a8ea8695f18cfe1",
-    "assets/order-followup.js": "5d0888286a83206caea19e919f7ed64e4e57e76ad2a8c67945f940a52310ba8a"
+    "lib/order-followup.php": "e7532247002e37fba19d834c372b5136715d7b5ae9f2530088ab62468271adc2",
+    "lib/irankish-wallet.php": "b9121d2707cfe762932df010a7f1d691e8542f48ff7732f443804c9b0cdd9d80",
+    "lib/invoice-link-route.php": "793cb6cee835a50fe33beab41e12d152f1bcf30284bf280e87f67f4de6fb06c8",
+    "assets/order-followup.js": "dd6226f8fe4c99c9bec67044ec514c4829a03981683b7d26ba35907ae82e570f"
 }
 settings = json.loads((root / "config/portal-privacy-release.yaml").read_text())
 
@@ -36,7 +36,7 @@ with FTP_TLS(context=ssl.create_default_context(), timeout=settings["ftp_timeout
     page = "app.html"
     originals[page] = client.read(page)
     html = originals[page].decode("utf-8")
-    for old, new in [('order-followup.js?v=30"', 'order-followup.js?v=31"')]:
+    for old, new in [('order-followup.js?v=31"', 'order-followup.js?v=32"')]:
         if html.count(new) == 1 and old not in html:
             continue
         if html.count(old) != 1 or new in html:
