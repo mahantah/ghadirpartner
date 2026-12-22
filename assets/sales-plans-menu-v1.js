@@ -244,12 +244,49 @@
       return;
     }
     body.innerHTML = rows.map(function (o) {
+      var threshold = Number(o.quantity_above || 0);
+      var info = threshold ? 'بیش از ' + threshold.toLocaleString('fa-IR') + ' دستگاه' : 'بدون شرط تعداد';
+      var report = typeof has === 'function' && (has('admin') || has('finance') || has('sales'))
+        ? '<button type="button" class="btnlight" onclick="gpPlanReport(' + Number(o.id) + ')">گزارش استفاده</button>' : '';
       return '<tr><td><b>' + esc(o.title || '-') + '</b><div class="small">' + esc(o.description || '') +
-        '</div></td><td>' + esc(audienceText(o)) + '</td><td>' + esc(o.discount_value || o.badge || '-') +
+        '</div></td><td>' + esc(audienceText(o)) + '</td><td>' + esc(o.discount_value || o.badge || '-') + '<div class="small">' + info + '</div>' + report +
         '</td><td>' + (o.active ? 'فعال' : 'غیرفعال') + '</td><td>' +
         '<button class="btnlight" type="button" onclick="gpEditPlanPage(' + o.id + ')">ویرایش</button> <button class="btnlight gp-offer-delete" type="button" onclick="window.gpOfferPlanEditor.remove(' + o.id + ')">حذف</button></td></tr>';
     }).join('');
   }
+
+  window.gpPlanReport = async function (id) {
+    var plan = plans.find(function (row) { return Number(row.id) === id; });
+    if (!plan) return;
+    var dialog = document.createElement('dialog');
+    dialog.dir = 'rtl';
+    dialog.style.cssText = 'width:min(94vw,680px);max-height:80vh;overflow:auto;border:0;border-radius:18px;padding:20px;color:inherit';
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btnlight';
+    close.textContent = 'بستن';
+    close.onclick = function () { dialog.close(); };
+    dialog.onclose = function () { dialog.remove(); };
+    var title = document.createElement('h3');
+    title.textContent = 'گزارش استفاده از «' + plan.title + '»';
+    var content = document.createElement('div');
+    content.textContent = 'در حال دریافت گزارش…';
+    dialog.append(close, title, content);
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    try {
+      var result = await req('/api/offers?usage_offer_id=' + id, {cache:'no-store'});
+      if (!Array.isArray(result.usages)) throw new Error();
+      var digits = function (value) { return String(value).replace(/[0-9]/g, function (c) { return '۰۱۲۳۴۵۶۷۸۹'[+c]; }); };
+      content.innerHTML = result.usages.length ? '<p>' + digits(result.usages.length) + ' بار استفاده</p><div class="tablewrap"><table><thead><tr><th>مشتری</th><th>کاربر ثبت‌کننده</th><th>تاریخ و ساعت استفاده</th><th>سفارش</th></tr></thead><tbody>' +
+        result.usages.map(function (row) {
+          var date = row.at && typeof jalaliDateTime === 'function' ? jalaliDateTime(row.at) : row.at;
+          return '<tr><td>' + esc(row.customer || 'مشتری') + ' · ' + digits(Number(row.customer_id)) + '</td><td><bdi>' + esc(row.username || '—') + '</bdi></td><td><bdi>' + esc(digits(date || '—')) + '</bdi></td><td><bdi>' + esc(digits(row.number || '—')) + '</bdi></td></tr>';
+        }).join('') + '</tbody></table></div>' : 'هنوز کسی از این طرح استفاده نکرده است.';
+    } catch (error) {
+      content.textContent = 'گزارش دریافت نشد. دسترسی و اتصال را بررسی کنید.';
+    }
+  };
 
   window.gpEditPlanPage = function (id) {
     if ($('gpPlanExisting')) $('gpPlanExisting').value = String(id);

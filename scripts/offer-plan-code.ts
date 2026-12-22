@@ -9,6 +9,7 @@ declare function jalaliToGregorianIso(value: string): string;
     id?: number;
     start_date?: string;
     end_date?: string;
+    quantity_above?: number;
     max_uses?: number;
     usage_count?: number;
     product?: string;
@@ -21,6 +22,7 @@ declare function jalaliToGregorianIso(value: string): string;
   interface DiscountPayload {
     start_date: string;
     end_date: string;
+    quantity_above: number;
     max_uses: number;
     product: string;
     products: string[];
@@ -41,7 +43,7 @@ declare function jalaliToGregorianIso(value: string): string;
     ) {}
     /** Prefixes distinguish the page from the customer-operation modal. */
     markup(prefix: string): string {
-      return `<div class="gp-offer-editor"><div class="gp-offer-row"><label>نوع تخفیف<select id="${prefix}DiscountType"><option value="none">بدون تخفیف مبلغی</option><option value="percent">درصد تخفیف</option><option value="amount">مبلغ تخفیف (تومان)</option></select></label><label>مقدار تخفیف<input id="${prefix}Discount" inputmode="numeric" placeholder="درصد یا مبلغ به تومان"></label></div><label>کد تخفیف<input id="${prefix}PromoCode" dir="ltr" placeholder="مثال GHADIR10" autocomplete="off"><span class="small">برای تخفیف درصدی یا مبلغی، کد دلخواه و غیرتکراری وارد کنید.</span></label><div class="gp-offer-row"><label>تاریخ شروع (شمسی)<input id="${prefix}StartDate" dir="ltr" placeholder="۱۴۰۵/۰۸/۰۹" inputmode="numeric"></label><label>تاریخ پایان (شمسی)<input id="${prefix}EndDate" dir="ltr" placeholder="۱۴۰۵/۰۸/۳۰" inputmode="numeric"></label></div><label>سقف کل دفعات استفاده<input id="${prefix}MaxUses" inputmode="numeric" placeholder="خالی یا صفر = نامحدود"><span id="${prefix}UsageCount" class="small">سقف برای مجموع استفاده همه مشتریان است؛ هر سفارش موفق یک استفاده محسوب می‌شود.</span></label><fieldset id="${prefix}Products" class="gp-offer-products" aria-describedby="${prefix}ProductHint" disabled><legend>کالاهای مشمول تخفیف</legend><span id="${prefix}ProductHint" class="small">کنار هر کالا تیک بزنید. بدون انتخاب، تخفیف شامل همه کالاهاست.</span><div class="gp-offer-product-list"></div></fieldset><button type="button" id="${prefix}AllProducts">همه کالاها</button><div id="${prefix}CatalogStatus" role="status">در حال دریافت کالاها…</div><button type="button" id="${prefix}CatalogRetry">دریافت دوباره کالاها</button><button type="button" class="gp-offer-delete" id="${prefix}Delete" disabled>حذف طرح / کد تخفیف</button></div>`;
+      return `<div class="gp-offer-editor"><div class="gp-offer-row"><label>نوع تخفیف<select id="${prefix}DiscountType"><option value="none">بدون تخفیف مبلغی</option><option value="percent">درصد تخفیف</option><option value="amount">مبلغ تخفیف (تومان)</option></select></label><label>مقدار تخفیف<input id="${prefix}Discount" inputmode="numeric" placeholder="درصد یا مبلغ به تومان"></label></div><label>کد تخفیف<input id="${prefix}PromoCode" dir="ltr" placeholder="مثال GHADIR10" autocomplete="off"><span class="small">برای تخفیف درصدی یا مبلغی، کد دلخواه و غیرتکراری وارد کنید.</span></label><div class="gp-offer-row"><label>تاریخ شروع (شمسی)<input id="${prefix}StartDate" dir="ltr" placeholder="۱۴۰۵/۰۸/۰۹" inputmode="numeric"></label><label>تاریخ پایان (شمسی)<input id="${prefix}EndDate" dir="ltr" placeholder="۱۴۰۵/۰۸/۳۰" inputmode="numeric"></label></div><label>تعداد کل دستگاه‌های سفارش بیشتر از<input id="${prefix}QuantityAbove" inputmode="numeric" placeholder="خالی یا صفر = بدون شرط تعداد"><span class="small">مثلاً ۱۰۰ یعنی از ۱۰۱ دستگاه به بالا.</span></label><label>سقف تعداد مشتریان کل طرح (اختیاری)<input id="${prefix}MaxUses" inputmode="numeric" placeholder="از ۲ به بالا برای محدود کردن تعداد مشتریان"><span id="${prefix}UsageCount" class="small">هر مشتری فقط یک بار. صفر، یک یا خالی یعنی تعداد مشتریان نامحدود است.</span></label><fieldset id="${prefix}Products" class="gp-offer-products" aria-describedby="${prefix}ProductHint" disabled><legend>کالاهای مشمول تخفیف</legend><span id="${prefix}ProductHint" class="small">کنار هر کالا تیک بزنید. بدون انتخاب، تخفیف شامل همه کالاهاست.</span><div class="gp-offer-product-list"></div></fieldset><button type="button" id="${prefix}AllProducts">همه کالاها</button><div id="${prefix}CatalogStatus" role="status">در حال دریافت کالاها…</div><button type="button" id="${prefix}CatalogRetry">دریافت دوباره کالاها</button><button type="button" class="gp-offer-delete" id="${prefix}Delete" disabled>حذف طرح / کد تخفیف</button></div>`;
     }
     /** Restore existing financial fields so changing the audience cannot erase them. */
     fill(prefix: string, source: OfferSource = {}): void {
@@ -52,10 +54,15 @@ declare function jalaliToGregorianIso(value: string): string;
         source.start_date || "",
       );
       this.field(prefix + "EndDate").value = jalaliDate(source.end_date || "");
-      this.field(prefix + "MaxUses").value = String(source.max_uses || "");
+      this.field(prefix + "QuantityAbove").value = String(
+        source.quantity_above || "",
+      );
+      this.field(prefix + "MaxUses").value = String(
+        (source.max_uses || 0) > 1 ? source.max_uses : "",
+      );
       const usage = this.doc.getElementById(prefix + "UsageCount");
       if (usage)
-        usage.textContent = `استفاده‌شده: ${Number(source.usage_count || 0).toLocaleString("fa-IR")} بار — سقف برای مجموع همه مشتریان؛ صفر یا خالی = نامحدود.`;
+        usage.textContent = `استفاده‌شده: ${Number(source.usage_count || 0).toLocaleString("fa-IR")} بار — هر مشتری فقط یک بار. صفر، یک یا خالی یعنی تعداد مشتریان نامحدود است.`;
       const names = source.products ?? (source.product ? [source.product] : []);
       this.scopes.set(prefix, names);
       if (
@@ -178,7 +185,7 @@ declare function jalaliToGregorianIso(value: string): string;
       return field;
     }
     /** Validate before I/O and submit canonical numeric amounts and codes. */
-    read(prefix: string, source: OfferSource = {}): DiscountPayload {
+    read(prefix: string, _source: OfferSource = {}): DiscountPayload {
       const group = this.productField(prefix);
       if (this.ready.get(prefix) !== group)
         throw new Error("ابتدا فهرست کالاهای طرح را دریافت کنید");
@@ -186,6 +193,16 @@ declare function jalaliToGregorianIso(value: string): string;
       const endDate = this.date(prefix + "EndDate");
       if (startDate && endDate && startDate > endDate)
         throw new Error("تاریخ پایان نمی‌تواند قبل از شروع باشد");
+      const rawQuantity = this.digits(
+        this.field(prefix + "QuantityAbove").value,
+      ).trim();
+      const quantity = Number(rawQuantity || 0);
+      if (
+        !/^[0-9]*$/u.test(rawQuantity) ||
+        !Number.isSafeInteger(quantity) ||
+        quantity > 2147483647
+      )
+        throw new Error("حد تعداد دستگاه‌ها باید عدد صحیح نامنفی باشد");
       const rawLimit = this.digits(this.field(prefix + "MaxUses").value).trim();
       if (rawLimit && !/^\d+$/u.test(rawLimit))
         throw new Error("تعداد دفعات استفاده باید عدد صحیح و نامنفی باشد");
@@ -221,13 +238,14 @@ declare function jalaliToGregorianIso(value: string): string;
       return {
         start_date: startDate,
         end_date: endDate,
-        max_uses: maxUses,
+        quantity_above: quantity,
+        max_uses: maxUses > 1 ? maxUses : 0,
         products,
         product: products.length === 1 ? (products[0] ?? "") : "",
         discount_type: type,
         discount_value: amount,
         promo_code: code,
-        one_time_per_customer: !!source.one_time_per_customer,
+        one_time_per_customer: true,
       };
     }
     /** Confirm deletion and retain historical order references on the server. */

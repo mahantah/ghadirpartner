@@ -52,8 +52,10 @@ class Fixture {
     await this.context.gpOfferPlanEditor.mount(prefix);
     this.field(prefix+'Existing').value='';this.field(prefix+'Title').value='FIXTURE';this.field(prefix+'Ids').value='7';
     this.field(prefix+'DiscountType').value='percent';this.field(prefix+'Discount').value='۱۵';this.field(prefix+'PromoCode').value=' gh adir10 ';
+    this.field(prefix+'QuantityAbove').value='۱۰۰';
     await this.context[method]();
     assert.equal(this.requests.length,1);let body=this.requests[0].body;
+    assert.equal(body.quantity_above,100);assert.equal(body.one_time_per_customer,true);
     assert.equal(body.discount_type,'percent');assert.equal(body.discount_value,15);assert.equal(body.promo_code,'GHADIR10');
     this.requests=[];this.field(prefix+'PromoCode').value='';await this.context[method]();assert.equal(this.requests.length,0);assert.ok(this.field(prefix+'PromoCode').focused);
     this.field(prefix+'Existing').value='9';this.context.gpOfferPlanEditor.fill(prefix,this.context.PORTAL_OFFERS[0]);
@@ -79,8 +81,16 @@ class Fixture {
     const editor=fixture.context.gpOfferPlanEditor;
     editor.fill(prefix,{id:9,start_date:'2026-10-31',end_date:'2026-11-21',max_uses:5});
     assert.equal(fixture.field(prefix+'StartDate').value,'1405/08/09');
+    for(const value of ['۰','۱','1','0','']) {
+      fixture.field(prefix+'MaxUses').value=value;
+      const policy=editor.read(prefix);
+      assert.equal(policy.max_uses,0);
+      assert.equal(policy.one_time_per_customer,true);
+    }
     fixture.field(prefix+'MaxUses').value='۵';
     let payload=editor.read(prefix);assert.equal(payload.start_date,'2026-10-31');assert.equal(payload.end_date,'2026-11-21');assert.equal(payload.max_uses,5);
+    fixture.field(prefix+'QuantityAbove').value='100.5';assert.throws(()=>editor.read(prefix),/عدد صحیح/);
+    fixture.field(prefix+'QuantityAbove').value='';assert.equal(editor.read(prefix).quantity_above,0);
     fixture.field(prefix+'MaxUses').value='1.5';assert.throws(()=>editor.read(prefix),/عدد صحیح/);
     fixture.field(prefix+'MaxUses').value='';assert.equal(editor.read(prefix).max_uses,0);
     fixture.field(prefix+'StartDate').value='۱۴۰۵/۰۸/۳۰';fixture.field(prefix+'EndDate').value='۱۴۰۵/۰۸/۰۹';assert.throws(()=>editor.read(prefix),/قبل از شروع/);
