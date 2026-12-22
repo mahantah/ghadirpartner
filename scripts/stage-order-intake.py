@@ -86,7 +86,10 @@ class OrderIntakeStage:
                     content, partner=name.startswith("partners/")
                 )
             elif name == "app.html":
-                asset = '<script defer src="/assets/order-intake.js?v=1"></script>'
+                content = content.replace(
+                    '/assets/order-intake.js?v=1"', '/assets/order-intake.js?v=2"'
+                )
+                asset = '<script defer src="/assets/order-intake.js?v=2"></script>'
                 if asset not in content:
                     endings = list(re.finditer(r"</body\s*>", content, re.IGNORECASE))
                     if not endings:

@@ -71,7 +71,7 @@
         !window.confirm(
           this.enabled
             ? "سفارش‌گیری برای همه مشتریان بسته شود؟"
-            : "سفارش‌گیری در بازهٔ ۹ تا ۱۸ دوباره فعال شود؟",
+            : "سفارش‌گیری دوباره فعال شود؟",
         )
       )
         return;
@@ -91,7 +91,7 @@
     /** Display the last server-confirmed value. */
     render() {
       this.status.textContent = this.enabled
-        ? "سفارش‌گیری فقط از ساعت ۹ تا ۱۸ به وقت تهران فعال است."
+        ? "سفارش‌گیری شبانه‌روزی فعال است."
         : "سفارش‌گیری بسته است و مشتریان امکان ثبت سفارش جدید ندارند.";
       this.button.textContent = this.enabled
         ? "بستن سفارش‌گیری"
