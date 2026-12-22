@@ -77,9 +77,8 @@
         : 'اعمال طرح جدید';
     }
     btn.setAttribute('data-tab', 'salesPlans');
-    var label = btn.querySelector('.gp-menu-text');
-    if (label) label.textContent = 'طرح‌ها و تخفیف‌ها';
-    else if (!btn.querySelector('.gp-menu-icon')) btn.textContent = 'طرح‌ها و تخفیف‌ها';
+    btn.textContent = btn.querySelector('.gp-menu-text') ? btn.textContent : 'اعمال طرح جدید';
+    if (btn.querySelector('.gp-menu-text')) btn.querySelector('.gp-menu-text').textContent = 'اعمال طرح جدید';
     btn.hidden = false;
     btn.classList.remove('hidden');
     btn.style.display = '';
@@ -112,23 +111,25 @@
           '<div id="gpPlanPickList"></div>' +
         '</div>' +
         '<div class="grid" style="margin-top:12px">' +
-          '<select id="gpPlanExisting"><option value="">طرح تازه بساز</option></select>' +
-          '<input id="gpPlanTitle" placeholder="عنوان طرح یا تخفیف">' +
-          '<input id="gpPlanBadge" placeholder="برچسب، مثال: فروش ویژه">' +
-          '<input id="gpPlanDiscount" placeholder="تخفیف — درصد یا مبلغ" inputmode="numeric">' +
+          '<label>انتخاب طرح' + '<select id="gpPlanExisting"><option value="">طرح تازه بساز</option></select>' + '</label>' +
+          '<label>عنوان طرح' + '<input id="gpPlanTitle" placeholder="عنوان طرح یا تخفیف">' + '</label>' +
+          '<label>برچسب' + '<input id="gpPlanBadge" placeholder="برچسب، مثال: فروش ویژه">' + '</label>' +
+          window.gpOfferPlanEditor.markup('gpPlan') +
         '</div>' +
         '<textarea id="gpPlanDesc" style="width:100%;margin-top:8px" placeholder="توضیح طرح"></textarea>' +
         '<div class="toolbar" style="margin-top:10px">' +
-          '<button type="button" onclick="gpSavePlanPage()">اعمال طرح</button>' +
+          '<button type="button" id="gpPlanSubmit" onclick="gpSavePlanPage()">اعمال طرح</button>' +
           '<button class="btnlight" type="button" onclick="gpClearPlanPage()">فرم تازه</button>' +
         '</div>' +
-        '<div id="gpPlanPageMsg" class="small"></div>' +
+        '<div id="gpPlanPageMsg" role="status" aria-live="polite" class="small"></div>' +
       '</div>' +
       '<div class="card">' +
-        '<h3>طرح‌های ثبت‌شده</h3>' +
+        '<h3>طرح‌های ثبت‌شده</h3><button id="gpPlanRefresh" type="button" class="btnlight">به‌روزرسانی فهرست</button><div id="gpPlanLoadError" role="alert"></div>' +
         '<div class="tablewrap"><table><thead><tr><th>عنوان</th><th>مخاطب</th><th>تخفیف</th><th>وضعیت</th><th>عملیات</th></tr></thead>' +
         '<tbody id="gpPlanTable"></tbody></table></div>' +
       '</div>';
+    $('gpPlanRefresh').addEventListener('click', refreshPlans);
+    void window.gpOfferPlanEditor.mount('gpPlan');
     if ($('gpPlanCustSearch')) $('gpPlanCustSearch').addEventListener('input', paintPickList);
     [].forEach.call(sec.querySelectorAll('input[name="gpPlanAud"]'), function (r) {
       r.addEventListener('change', syncAudience);
@@ -167,20 +168,38 @@
     }).join('');
   }
 
-  async function loadOffers() {
+  var plans = [];
+  var saving = false;
+  var revision = 0;
+
+  async function refreshPlans() {
+    var requestId = ++revision;
+    var errorBox = $('gpPlanLoadError');
+    var refresh = $('gpPlanRefresh');
+    if (refresh) refresh.disabled = true;
+    if (errorBox) errorBox.textContent = '';
     try {
-      if (typeof loadPortalOffers === 'function') await loadPortalOffers();
-      else window.PORTAL_OFFERS = await req('/api/offers');
-    } catch (e) {
-      window.PORTAL_OFFERS = window.PORTAL_OFFERS || [];
+      var rows = await req('/api/offers', {cache:'no-store'});
+      if (requestId !== revision) return;
+      if (!Array.isArray(rows)) throw new Error('Invalid offers');
+      plans = rows;
+      window.PORTAL_OFFERS = rows;
+      if (typeof PORTAL_OFFERS !== 'undefined') PORTAL_OFFERS = rows;
+      fillOfferSelect($('gpPlanExisting') && $('gpPlanExisting').value);
+      paintTable();
+    } catch (error) {
+      if (requestId === revision && errorBox) {
+        errorBox.textContent = 'فهرست طرح‌ها به‌روز نشد. «به‌روزرسانی فهرست» را بزنید.';
+      }
+    } finally {
+      if (requestId === revision && refresh) refresh.disabled = false;
     }
-    return window.PORTAL_OFFERS || [];
   }
 
   function fillOfferSelect(keep) {
     var sel = $('gpPlanExisting');
     if (!sel) return;
-    var rows = window.PORTAL_OFFERS || [];
+    var rows = plans;
     sel.innerHTML = '<option value="">طرح تازه بساز</option>' + rows.map(function (o) {
       return '<option value="' + o.id + '"' + (String(o.id) === String(keep) ? ' selected' : '') + '>' +
         esc(o.title || 'طرح') + '</option>';
@@ -189,12 +208,13 @@
 
   function fillFromExisting() {
     var id = $('gpPlanExisting') && +$('gpPlanExisting').value;
-    var o = (window.PORTAL_OFFERS || []).filter(function (x) { return +x.id === id; })[0];
-    if (!o) return;
+    var o = (plans).filter(function (x) { return +x.id === id; })[0];
+    if (!o) { window.gpOfferPlanEditor.fill('gpPlan', {}); return; }
     if ($('gpPlanTitle')) $('gpPlanTitle').value = o.title || '';
     if ($('gpPlanBadge')) $('gpPlanBadge').value = o.badge || '';
     if ($('gpPlanDesc')) $('gpPlanDesc').value = o.description || '';
     if ($('gpPlanDiscount')) $('gpPlanDiscount').value = o.discount_value || '';
+    window.gpOfferPlanEditor.fill('gpPlan', o);
     var aud = (o.audience || 'all') === 'selected' ? 'selected' : 'all';
     [].forEach.call(document.querySelectorAll('#salesPlans input[name="gpPlanAud"]'), function (r) {
       r.checked = r.value === aud;
@@ -218,7 +238,7 @@
   function paintTable() {
     var body = $('gpPlanTable');
     if (!body) return;
-    var rows = window.PORTAL_OFFERS || [];
+    var rows = plans;
     if (!rows.length) {
       body.innerHTML = '<tr><td colspan="5"><div class="small" style="text-align:center;padding:24px">طرحی ثبت نشده است.</div></td></tr>';
       return;
@@ -227,7 +247,7 @@
       return '<tr><td><b>' + esc(o.title || '-') + '</b><div class="small">' + esc(o.description || '') +
         '</div></td><td>' + esc(audienceText(o)) + '</td><td>' + esc(o.discount_value || o.badge || '-') +
         '</td><td>' + (o.active ? 'فعال' : 'غیرفعال') + '</td><td>' +
-        '<button class="btnlight" type="button" onclick="gpEditPlanPage(' + o.id + ')">ویرایش</button></td></tr>';
+        '<button class="btnlight" type="button" onclick="gpEditPlanPage(' + o.id + ')">ویرایش</button> <button class="btnlight gp-offer-delete" type="button" onclick="window.gpOfferPlanEditor.remove(' + o.id + ')">حذف</button></td></tr>';
     }).join('');
   }
 
@@ -243,6 +263,7 @@
       if ($(id)) $(id).value = '';
     });
     if ($('gpPlanExisting')) $('gpPlanExisting').value = '';
+    window.gpOfferPlanEditor.fill('gpPlan', {});
     [].forEach.call(document.querySelectorAll('#salesPlans input[name="gpPlanAud"]'), function (r) {
       r.checked = r.value === 'all';
     });
@@ -251,13 +272,19 @@
   };
 
   window.gpSavePlanPage = async function () {
+    if (saving) return;
+    saving = true;
+    var submit = $('gpPlanSubmit');
+    if (submit) submit.disabled = true;
     var msg = $('gpPlanPageMsg');
+    if (msg) { msg.className = 'small'; msg.textContent = 'در حال ثبت طرح…'; }
+    var saved = false;
     try {
       var aud = (document.querySelector('#salesPlans input[name="gpPlanAud"]:checked') || {}).value || 'all';
       var ids = [].map.call(document.querySelectorAll('#gpPlanPickList input:checked'), function (el) { return +el.value; }).filter(Boolean);
       if (aud === 'selected' && !ids.length) throw new Error('حداقل یک مشتری را انتخاب کنید');
       var existing = $('gpPlanExisting') && +$('gpPlanExisting').value;
-      var offers = window.PORTAL_OFFERS || [];
+      var offers = plans;
       var src = existing ? offers.filter(function (o) { return +o.id === existing; })[0] : null;
       var title = ($('gpPlanTitle') && $('gpPlanTitle').value.trim()) || (src && src.title) || '';
       if (!title) throw new Error('عنوان طرح را بنویسید');
@@ -269,33 +296,34 @@
           title: title,
           badge: ($('gpPlanBadge') && $('gpPlanBadge').value) || (src && src.badge) || 'طرح ویژه',
           description: ($('gpPlanDesc') && $('gpPlanDesc').value) || (src && src.description) || '',
-          product: src && src.product || '',
-          start_date: src && src.start_date || '',
-          end_date: src && src.end_date || '',
+
+
           active: true,
           audience: aud === 'selected' ? 'selected' : 'all',
           customer_ids: aud === 'selected' ? ids : [],
-          discount_value: $('gpPlanDiscount') ? $('gpPlanDiscount').value : ''
+          ...window.gpOfferPlanEditor.read('gpPlan', src || {})
         })
       });
-      if (msg) { msg.className = 'ok'; msg.textContent = 'طرح اعمال شد'; }
-      toast('طرح اعمال شد');
-      await loadOffers();
-      fillOfferSelect(existing || '');
-      paintTable();
-      gpClearPlanPage();
+      saved = true;
+      window.gpClearPlanPage();
+      if (msg) { msg.className = 'ok'; msg.textContent = 'طرح «' + title + '» با موفقیت ذخیره شد.'; }
+      await refreshPlans();
     } catch (e) {
-      if (msg) { msg.className = 'msg'; msg.textContent = e.message; }
-      else alert(e.message);
+      var message = saved ? 'طرح ذخیره شد. فهرست را به‌روزرسانی کنید.' :
+        (e.message && !/<[a-z!]/i.test(e.message) ? e.message : 'ذخیره طرح تأیید نشد. ابتدا فهرست را به‌روزرسانی کنید.');
+      if (msg) { msg.className = 'msg'; msg.textContent = message; }
+      else alert(message);
+      if (saved) await refreshPlans();
+    } finally {
+      saving = false;
+      if (submit) submit.disabled = false;
     }
   };
 
   async function renderPage() {
     ensurePage();
-    await loadOffers();
-    fillOfferSelect($('gpPlanExisting') && $('gpPlanExisting').value);
     syncAudience();
-    paintTable();
+    await refreshPlans();
   }
 
   function openPlans(ev) {
