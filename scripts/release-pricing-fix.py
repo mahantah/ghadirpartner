@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import ssl
+import subprocess
 import sys
 from ftplib import FTP_TLS
 from importlib import import_module
@@ -10,11 +11,9 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 baseline = {
-    "lib/order-followup.php": "e7532247002e37fba19d834c372b5136715d7b5ae9f2530088ab62468271adc2",
-    "lib/irankish-wallet.php": "b9121d2707cfe762932df010a7f1d691e8542f48ff7732f443804c9b0cdd9d80",
-    "lib/invoice-link-route.php": "793cb6cee835a50fe33beab41e12d152f1bcf30284bf280e87f67f4de6fb06c8",
-    "assets/order-followup.js": "dd6226f8fe4c99c9bec67044ec514c4829a03981683b7d26ba35907ae82e570f"
+    "assets/sales-plans-menu-v1.js": "e4de933982dc68163e61e9d88d062c16ecde37ff09e553a932214a2f597fdede"
 }
+subprocess.run(["node", "--test", str(root / "scripts/test-staff-prices-plans.cjs")], check=True)
 settings = json.loads((root / "config/portal-privacy-release.yaml").read_text())
 
 if sys.argv[1:] not in (["inspect"], ["apply"]):
@@ -36,7 +35,7 @@ with FTP_TLS(context=ssl.create_default_context(), timeout=settings["ftp_timeout
     page = "app.html"
     originals[page] = client.read(page)
     html = originals[page].decode("utf-8")
-    for old, new in [('order-followup.js?v=31"', 'order-followup.js?v=32"')]:
+    for old, new in [('sales-plans-menu-v1.js?v=1&whfix=20261028a&offerfix=20261031forms&scope=20261031multi"', 'sales-plans-menu-v1.js?v=1&whfix=20261028a&offerfix=20261031forms&scope=20261031multi&refresh=2"')]:
         if html.count(new) == 1 and old not in html:
             continue
         if html.count(old) != 1 or new in html:
