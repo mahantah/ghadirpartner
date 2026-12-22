@@ -292,18 +292,14 @@ def main() -> None:
         )
         if "scripts/release-pricing-fix.py" in changed and changed <= {
             "assets/order-followup.js",
-            "assets/order-intake.js",
-            "config/order-intake.yaml",
             "lib/invoice-link-route.php",
             "lib/irankish-wallet.php",
             "lib/order-followup.php",
             "scripts/release-portal-phase-one.py",
             "scripts/release-pricing-fix.py",
-            "scripts/stage-order-intake.py",
             "tests/invoice-link.php",
             "tests/irankish-wallet.php",
             "tests/order-amendment-entry.test.js",
-            "tests/order-intake.php",
         }:
             subprocess.run(
                 [sys.executable, str(ROOT / "scripts/release-pricing-fix.py"), sys.argv[1]],

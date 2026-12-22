@@ -1,6 +1,6 @@
 {
   "time_zone": "Asia/Tehran",
-  "opening_hour": 0,
-  "closing_hour": 24,
+  "opening_hour": 9,
+  "closing_hour": 18,
   "default_enabled": true
 }
