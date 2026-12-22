@@ -670,7 +670,7 @@
     hide();
     function paid(receipt) {
       hide();
-      create.hidden = true;
+      create.hidden = recheck.hidden = true;
       status.replaceChildren(element("strong", "پرداخت موفق ایران‌کیش"));
       status.firstElementChild && status.firstElementChild.setAttribute("style","color:#047857");
       if (!receipt) return;
@@ -684,7 +684,7 @@
     }
     const create = button("دریافت لینک پرداخت", async () => {
       hide();
-      check.disabled = true;
+      check.disabled = recheck.disabled = true;
       status.textContent = "در حال بررسی فاکتور…";
       try {
         const result = await request(endpoint + "/invoice-link", {order_id: Number(id)});
@@ -707,10 +707,10 @@
         }, remaining);
       } catch (error) {
         status.textContent = error.message;
-      } finally { check.disabled = false; }
+      } finally { check.disabled = recheck.disabled = false; }
     });
     const check = button("بررسی فاکتور بدون صدور لینک", async () => {
-      create.disabled = true;
+      create.disabled = recheck.disabled = true;
       status.textContent = "در حال بررسی مبلغ و وضعیت فاکتور…";
       try {
         const info = await request(endpoint + "/invoice-link", {order_id:Number(id), check_only:true});
@@ -721,9 +721,21 @@
           : info.reason || "بررسی فاکتور انجام نشد.";
       } catch (error) {
         status.textContent = error.message;
-      } finally { create.disabled = false; }
+      } finally { create.disabled = recheck.disabled = false; }
     });
-    card.append(status, check, create, link, copy, send);
+    const recheck = button("استعلام مستقیم از ایران‌کیش", async () => {
+      hide();
+      check.disabled = create.disabled = true;
+      status.textContent = "در حال استعلام پرداخت از ایران‌کیش…";
+      try {
+        const info = await request(endpoint + "/invoice-link", {order_id:Number(id), recheck:true});
+        if (info.paid) return paid(info.receipt);
+        status.textContent = info.reason || "تأیید پرداخت دریافت نشد.";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally { check.disabled = create.disabled = false; }
+    });
+    card.append(status, check, recheck, create, link, copy, send);
     // Fetch once on opening the payment tab. A check never creates a bank request.
     if (typeof MutationObserver !== "undefined" && panel.dataset.od2Panel === "payment") {
       const observer = new MutationObserver(inspect);
@@ -1141,7 +1153,13 @@
     }
     if (typeof window.openOrderDetails !== "function") throw new Error("جزئیات سفارش در دسترس نیست.");
     dialog.close();
-    try { await window.openOrderDetails(id, "payment"); }
+    try {
+      await window.openOrderDetails(id, "payment");
+      if (entry.kind === "irankish_paid") {
+        await request(endpoint + "/invoice-link", {order_id:id, ack_paid:true});
+        await updateAlerts();
+      }
+    }
     catch (error) { dialog.showModal(); throw error; }
   }
 
@@ -1169,7 +1187,7 @@
         trigger.setAttribute("aria-label", count ? `اعلان‌های سفارش، ${badge.textContent} مورد` : "اعلان‌های سفارش");
         message.textContent = entries.length ? "" : "اعلان تازه‌ای برای بررسی وجود ندارد.";
         list.replaceChildren(...entries.map(entry => {
-          const label = {credit_proof: "فیش واریز اعتباری", refund: "بازگشت وجه"}[entry.kind] ?? "اعلان مالی";
+          const label = {irankish_paid: "پرداخت موفق ایران‌کیش", credit_proof: "فیش واریز اعتباری", refund: "بازگشت وجه"}[entry.kind] ?? "اعلان مالی";
           const row = element("li");
           row.append(button(label + " · " + entry.number, async () => {
             try { await openAlert(entry); } catch (error) { message.textContent = error.message; }

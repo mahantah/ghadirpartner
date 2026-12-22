@@ -119,6 +119,18 @@ try {
 if (($state['orders'][0]['irankish_order_payment']['claim'] ?? '') !== $orderAttempt) {
     throw new LogicException('Confirmation claim was not persisted before bank I/O.');
 }
+$messages = [];
+function clean_mobile($mobile) {return $mobile;}
+function sms_send_mobile($mobile,$text,$meta) {
+    global $messages, $state;
+    $messages[] = [$mobile,$text,$meta,!empty($state['orders'][0]['irankish_order_payment']['receipt'])];
+    return ['sent'=>true];
+}
+$state['users'] = [
+    ['active'=>true,'roles'=>['sales'],'mobile'=>'09000000000'],
+    ['active'=>false,'roles'=>['admin'],'mobile'=>'09000000001'],
+    ['active'=>true,'roles'=>['admin'],'mobile'=>'09000000002'],
+];
 $result = $service->recheckOrder(1, 7, $now);
 $summary = (new GpCreditCheckout())->summary($state['orders'][0]);
 if ($result['receipt']['reference'] !== '123456789013' || $summary['cash_remaining'] !== 100
@@ -126,6 +138,10 @@ if ($result['receipt']['reference'] !== '123456789013' || $summary['cash_remaini
     || !$service->reconcile($orderAttempt, 0, 'AB123', $now) || $confirmed !== 2
     || empty($service->startOrder(1, 7, $now)['confirmed'])) {
     throw new LogicException('Order reconciliation did not post exactly once to the cash portion.');
+}
+if (count($messages)!==1 || $messages[0][0]!=='09000000002' || !$messages[0][3] ||
+    strpos($messages[0][1],'123456789013')===false || empty($state['orders'][0]['followup_events']['irankish_paid'])) {
+    throw new LogicException('Admin receipt notification failed');
 }
 echo "Iran Kish order allocation, interrupted confirmation and separate wallet balance passed.\n";
 

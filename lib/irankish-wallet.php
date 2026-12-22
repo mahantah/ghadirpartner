@@ -314,7 +314,8 @@ final class GpIranKishWallet
         }
         if ($row === null || ($row['isVerified'] ?? null) !== true || !$this->client->matches($row, $payment)) return false;
         $reference = $row['retrievalReferenceNumber'];
-        return ($this->database)(true, static function (array &$state) use ($id, $payment, $reference, $now): bool {
+        $notice = null;
+        $saved = ($this->database)(true, static function (array &$state) use ($id, $payment, $reference, $now, &$notice): bool {
             $current = &$state['irankish_wallet_payments'][$id];
             if (isset($current['reference'])) return $current['reference'] === $reference;
             if (isset($state['irankish_wallet_references'][$reference])) return false;
@@ -326,6 +327,8 @@ final class GpIranKishWallet
                 if (($online['claim'] ?? '') !== $id) return false;
                 $online['receipt'] = ['amount' => $payment['amount'], 'reference' => $reference, 'at' => $now];
                 unset($online['claim']);
+                $order['followup_events']['irankish_paid'] = ['kind'=>'irankish_paid','id'=>'irankish_paid','created_at'=>$now];
+                $notice = [(string)($order['number'] ?? $payment['order_id']), $payment['amount']];
             } elseif (empty($payment['checkout']) || !empty($current['released']) || !empty($current['declined'])) {
                 $state['customer_wallet'][$payment['customer_id']]['irankish:'.$id] = [
                 'amount' => $payment['amount'], 'source' => 'irankish_credit', 'order_id' => 0,
@@ -338,6 +341,28 @@ final class GpIranKishWallet
             $current['verified_at'] = $now;
             return true;
         });
+        // Only the transaction that inserted the receipt may dispatch, after commit.
+        if ($saved && $notice && function_exists('sms_send_mobile')) {
+            try {
+                $mobile = ($this->database)(false, static function(array $state): string {
+                    $admins = [];
+                    foreach ($state['users'] ?? [] as $user) {
+                        if (empty($user['active']) || !in_array('admin', (array)($user['roles'] ?? []), true)) continue;
+                        $phone = clean_mobile($user['mobile'] ?? '');
+                        if (preg_match('/^09[0-9]{9}$/D',$phone)) $admins[$phone] = $phone;
+                    }
+                    return count($admins) === 1 ? reset($admins) : '';
+                });
+                if ($mobile === '') error_log('IranKish SMS: unique admin mobile unavailable');
+                else {
+                    $text = 'پرداخت موفق ایران‌کیش، سفارش '.$notice[0].'، '.number_format($notice[1]).' تومان، پیگیری '.$reference;
+                    if (empty(sms_send_mobile($mobile,$text,['kind'=>'irankish_paid'])['sent'])) error_log('IranKish SMS not accepted');
+                }
+            } catch (Throwable $e) {
+                error_log('IranKish admin SMS unavailable');
+            }
+        }
+        return $saved;
     }
 
     private function changeOrderClaim(array $payment, bool $claim): bool

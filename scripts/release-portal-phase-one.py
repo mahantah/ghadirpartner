@@ -279,6 +279,33 @@ def main() -> None:
     """Run inspection or application using the existing production configuration."""
     if sys.argv[1:] not in (["inspect"], ["apply"]):
         raise SystemExit("Specify inspect or apply.")
+    # The invoice release owns these two shared modules. Avoid republishing the
+    # full portal (and its older follow-up script tag) for this scoped update.
+    before = os.environ.get("BEFORE", "")
+    if sys.argv[1] == "inspect" and os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        before = subprocess.check_output(["git", "rev-parse", "HEAD^1"], text=True).strip()
+    if re.fullmatch(r"[a-f0-9]{40}", before):
+        changed = set(
+            subprocess.check_output(
+                ["git", "diff", "--name-only", before, "HEAD"], text=True
+            ).splitlines()
+        )
+        if "scripts/release-pricing-fix.py" in changed and changed <= {
+            "assets/order-followup.js",
+            "lib/invoice-link-route.php",
+            "lib/irankish-wallet.php",
+            "lib/order-followup.php",
+            "scripts/release-portal-phase-one.py",
+            "scripts/release-pricing-fix.py",
+            "tests/invoice-link.php",
+            "tests/irankish-wallet.php",
+            "tests/order-amendment-entry.test.js",
+        }:
+            subprocess.run(
+                [sys.executable, str(ROOT / "scripts/release-pricing-fix.py"), sys.argv[1]],
+                check=True,
+            )
+            return
     config = json.loads((ROOT / "config/portal-privacy-release.yaml").read_text())
     with FTP_TLS(
         context=ssl.create_default_context(), timeout=config["ftp_timeout"]

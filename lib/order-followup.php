@@ -482,9 +482,9 @@ final class GpOrderFollowup
                     'order_id' => (int) $order['id'], 'number' => (string) $order['number']];
             }
             foreach ($order['followup_events'] ?? [] as $event) {
-                if ($paymentsOnly && !in_array($event['kind'], ['credit_proof', 'refund'], true)) continue;
+                if ($paymentsOnly && !in_array($event['kind'], ['credit_proof', 'refund', 'irankish_paid'], true)) continue;
                 if ($agentStatus !== '' && $event['kind'] === 'revision') continue;
-                if (in_array($event['kind'], ['credit_proof', 'refund'], true) ? !$showCredit : !$showCorrections) continue;
+                if (in_array($event['kind'], ['credit_proof', 'refund', 'irankish_paid'], true) ? !$showCredit : !$showCorrections) continue;
                 if ($event['kind'] === 'revision') $decisionAlert = true;
                 $items[] = $event + ['order_id' => (int) $order['id'], 'number' => (string) $order['number']];
             }

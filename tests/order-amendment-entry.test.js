@@ -117,7 +117,7 @@ test("invoice link posts only the selected order, copies the public URL and expi
     fetch: async (url, options) => {
       if (!url.endsWith("/invoice-link")) return {ok:true, text: async () => "{}"};
       body = JSON.parse(options.body);
-      if (body.check_only && paid) return {ok:true, text:async () => JSON.stringify({
+      if ((body.recheck || body.check_only) && paid) return {ok:true, text:async () => JSON.stringify({
         paid:true, receipt:{amount:250,reference:"000123",at:"2026-12-21 12:00:00"}
       })};
       if (body.check_only) return {ok:true, text: async () => JSON.stringify({eligible:false,reason:"fixture reason"})};
@@ -139,7 +139,8 @@ test("invoice link posts only the selected order, copies the public URL and expi
   expire();
   assert(copy.hidden);
   paid = true;
-  await payment.find(n => n.textContent === "بررسی فاکتور بدون صدور لینک").click();
+  await payment.find(n => n.textContent === "استعلام مستقیم از ایران‌کیش").click();
+  assert.deepEqual(body,{order_id:74,recheck:true});
   assert(payment.find(n => n.textContent === "پرداخت موفق ایران‌کیش"));
   assert(payment.find(n => n.textContent === "۰۰۰۱۲۳"));
   assert(payment.find(n => n.textContent === "دریافت لینک پرداخت").hidden);
