@@ -299,6 +299,7 @@ class CustomerPurchaseReportStage:
         "lib/wallet-refund-route.php",
         "lib/portal-account.php",
         "lib/portal-account-route.php",
+        "assets/customer-edit-fields-v1.js",
         "assets/create-popups-v1.css", "assets/create-popups-v1.js",
         "lib/membership-approval.php",
         "lib/portal-account-staff-route.php",
@@ -1684,6 +1685,9 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
                        '<script defer src="/assets/create-popups-v1.js"></script>')
         if popup_links not in app:
             app = self._insert(app, closing, popup_links + closing)
+        edit_link = '<script defer src="/assets/customer-edit-fields-v1.js"></script>'
+        if edit_link not in app:
+            app = self._insert(app, closing, edit_link + closing)
         app, router = self.stage_account_refunds(app, router)
         output.mkdir(parents=True, exist_ok=True)
         for name in self._files:

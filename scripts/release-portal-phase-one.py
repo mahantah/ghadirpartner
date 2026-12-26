@@ -316,6 +316,30 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        customer_asset = "assets/customer-edit-fields-v1.js"
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and customer_asset in changed and changed <= {
+            customer_asset, "scripts/release-portal-phase-one.py", "scripts/stage-customer-purchase-report.py",
+        }:
+            release = PhaseOneRelease(ftp, site)
+            original = release.read("app.html")
+            data = (ROOT / customer_asset).read_bytes()
+            subprocess.run(["node", "--check", str(ROOT / customer_asset)], check=True)
+            end = b"</body></html>"
+            if not original.rstrip().endswith(end) or not all(
+                token in original for token in (b'function openCustomerEdit(id)', b'id="ecn"', b'id="modalbody"', b'saveCustomer(')
+            ):
+                raise RuntimeError("Unexpected customer editor")
+            link = b'<script defer src="/assets/customer-edit-fields-v1.js"></script>'
+            updated = original if link in original else (link + end).join(original.rsplit(end, 1))
+            if sys.argv[1] == "apply":
+                release.publish(customer_asset, data)
+                if release.read(customer_asset) != data or release.read("app.html") != original:
+                    raise RuntimeError("Customer edit staging mismatch")
+                release.publish("app.html", updated)
+                if release.read("app.html") != updated:
+                    raise RuntimeError("Customer edit deployment mismatch")
+                print("Verified customer editor release")
+            return
         popup_assets = ("assets/create-popups-v1.css", "assets/create-popups-v1.js")
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and set(popup_assets) <= changed <= {
             *popup_assets, "scripts/release-portal-phase-one.py", "scripts/stage-customer-purchase-report.py",
