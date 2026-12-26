@@ -282,6 +282,8 @@ def main() -> None:
     # The invoice release owns these two shared modules. Avoid republishing the
     # full portal (and its older follow-up script tag) for this scoped update.
     before = os.environ.get("BEFORE", "")
+    if not before and os.environ.get("GITHUB_EVENT_NAME") == "push":
+        before = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["before"]
     if sys.argv[1] == "inspect" and os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
         before = subprocess.check_output(["git", "rev-parse", "HEAD^1"], text=True).strip()
     if re.fullmatch(r"[a-f0-9]{40}", before):
