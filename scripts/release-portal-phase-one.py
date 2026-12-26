@@ -314,6 +314,32 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "lib/membership-approval.php" in changed and changed <= {
+            "lib/membership-approval.php", "tests/membership-approval.php",
+            "scripts/stage-customer-purchase-report.py", "scripts/release-portal-phase-one.py",
+        }:
+            release = PhaseOneRelease(ftp, site)
+            original = release.read("index.php")
+            prefix = b"if($p==='/api/registration-requests/review'&&$m==='POST'){auth(['admin']);$x=input();"
+            old = prefix + b"out(db(true,function("
+            new = prefix + b"require_once __DIR__.'/lib/membership-approval.php';out(gp_review_membership($x,function("
+            if original.count(old) + original.count(new) != 1:
+                raise RuntimeError("Review route differs from expected version")
+            updated = original.replace(old, new)
+            module = "lib/membership-approval.php"
+            data = (ROOT / module).read_bytes()
+            for code in (updated, data):
+                subprocess.run(["php", "-l"], input=code, check=True, capture_output=True)
+            subprocess.run(["php", str(ROOT / "tests/membership-approval.php")], check=True)
+            if sys.argv[1] == "apply":
+                release.publish(module, data)
+                if release.read(module) != data or release.read("index.php") != original:
+                    raise RuntimeError("Membership staging mismatch")
+                release.publish("index.php", updated)
+                if release.read("index.php") != updated:
+                    raise RuntimeError("Membership release mismatch")
+                print("Verified membership approval release")
+            return
         PhaseOneRelease(ftp, site).run(sys.argv[1] == "apply")
 
 

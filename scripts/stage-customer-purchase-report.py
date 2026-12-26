@@ -299,6 +299,7 @@ class CustomerPurchaseReportStage:
         "lib/wallet-refund-route.php",
         "lib/portal-account.php",
         "lib/portal-account-route.php",
+        "lib/membership-approval.php",
         "lib/portal-account-staff-route.php",
         "assets/portal-customer-access.js",
         "assets/portal-phase-two.css",
@@ -1668,6 +1669,11 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
                 "&&empty($iv['order_id']))$n++;return $n;}",
                 "&&empty($iv['order_id'])&&(int)($iv['warehouse_id']??$wholesale)===$wholesale)$n++;return $n;}",
             )
+        review = "if($p==='/api/registration-requests/review'&&$m==='POST'){auth(['admin']);$x=input();out("
+        index = self._insert(
+            index, review + "db(true,function(",
+            review[:-4] + "require_once __DIR__.'/lib/membership-approval.php';out(gp_review_membership($x,function(",
+        )
         staff_access = "require __DIR__.'/lib/portal-account-staff-route.php';"
         wallet_route = "require __DIR__.'/lib/portal-wallet-report-route.php';"
         index = self._insert(index, wallet_route, staff_access + "\n" + wallet_route)
