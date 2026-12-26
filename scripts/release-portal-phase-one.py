@@ -330,7 +330,11 @@ def main() -> None:
             ):
                 raise RuntimeError("Unexpected customer editor")
             link = b'<script defer src="/assets/customer-edit-fields-v1.js"></script>'
-            updated = original if link in original else (link + end).join(original.rsplit(end, 1))
+            old_link = link
+            link = old_link.replace(b'.js"', b'.js?v=2"')
+            if original.count(old_link) + original.count(link) != 1:
+                raise RuntimeError("Unexpected customer field script count")
+            updated = original.replace(old_link, link)
             if sys.argv[1] == "apply":
                 release.publish(customer_asset, data)
                 if release.read(customer_asset) != data or release.read("app.html") != original:
