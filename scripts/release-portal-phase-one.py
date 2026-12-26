@@ -324,13 +324,13 @@ def main() -> None:
             original = release.read("app.html")
             files = {path: (ROOT / path).read_bytes() for path in popup_assets}
             subprocess.run(["node", "--check", str(ROOT / popup_assets[1])], check=True)
-            if original.count(b"</body>") != 1 or b'createOrderBtn' not in original:
+            if not original.rstrip().endswith(b"</body></html>") or b'createOrderBtn' not in original:
                 raise RuntimeError("Unexpected automation page")
             links = (b'<link rel="stylesheet" href="/assets/create-popups-v1.css">'
                      b'<script defer src="/assets/create-popups-v1.js"></script>')
             if b"create-popups-v1" in original and original.count(links) != 1:
                 raise RuntimeError("Unexpected popup installation")
-            updated = original if links in original else original.replace(b"</body>", links + b"</body>")
+            updated = original if links in original else (links + b"</body></html>").join(original.rsplit(b"</body></html>", 1))
             if sys.argv[1] == "apply":
                 for path, data in files.items():
                     release.publish(path, data)

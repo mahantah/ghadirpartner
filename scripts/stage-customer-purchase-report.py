@@ -1683,7 +1683,7 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
         popup_links = ('<link rel="stylesheet" href="/assets/create-popups-v1.css">'
                        '<script defer src="/assets/create-popups-v1.js"></script>')
         if popup_links not in app:
-            app = self._insert(app, "</body>", popup_links + "</body>")
+            app = self._insert(app, closing, popup_links + closing)
         app, router = self.stage_account_refunds(app, router)
         output.mkdir(parents=True, exist_ok=True)
         for name in self._files:
