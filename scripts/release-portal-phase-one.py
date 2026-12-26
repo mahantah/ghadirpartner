@@ -316,6 +316,33 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        popup_assets = ("assets/create-popups-v1.css", "assets/create-popups-v1.js")
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and set(popup_assets) <= changed <= {
+            *popup_assets, "scripts/release-portal-phase-one.py", "scripts/stage-customer-purchase-report.py",
+        }:
+            release = PhaseOneRelease(ftp, site)
+            original = release.read("app.html")
+            files = {path: (ROOT / path).read_bytes() for path in popup_assets}
+            subprocess.run(["node", "--check", str(ROOT / popup_assets[1])], check=True)
+            if not original.rstrip().endswith(b"</body></html>") or b'createOrderBtn' not in original:
+                raise RuntimeError("Unexpected automation page")
+            links = (b'<link rel="stylesheet" href="/assets/create-popups-v1.css">'
+                     b'<script defer src="/assets/create-popups-v1.js"></script>')
+            if b"create-popups-v1" in original and original.count(links) != 1:
+                raise RuntimeError("Unexpected popup installation")
+            updated = original if links in original else (links + b"</body></html>").join(original.rsplit(b"</body></html>", 1))
+            if sys.argv[1] == "apply":
+                for path, data in files.items():
+                    release.publish(path, data)
+                    if release.read(path) != data:
+                        raise RuntimeError("Popup asset mismatch")
+                if release.read("app.html") != original:
+                    raise RuntimeError("Automation changed during staging")
+                release.publish("app.html", updated)
+                if release.read("app.html") != updated:
+                    raise RuntimeError("Popup page mismatch")
+                print("Verified creation popups on automation page")
+            return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "lib/membership-approval.php" in changed and changed <= {
             "lib/membership-approval.php", "tests/membership-approval.php",
             "scripts/stage-customer-purchase-report.py", "scripts/release-portal-phase-one.py",
