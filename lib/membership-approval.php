@@ -27,7 +27,7 @@ function gp_review_membership(array $input, callable $review): array
             $endpoint = trim((string) ($cfg['homa_api_endpoint'] ?? 'https://www.homacrm.com/api/v1/external/messaging/send'));
             $sender = trim((string) ($cfg['homa_sender_id'] ?? $cfg['homa_sender_number'] ?? ''));
             $number = clean_mobile($mobile);
-            if (!$token || !$endpoint || !preg_match('/^09[0-9]{9}$/D', $number)) {
+            if ($token === '' || $endpoint === '' || !preg_match('/^09[0-9]{9}$/D', $number)) {
                 throw new RuntimeException();
             }
             $response = homa_token_send($endpoint, $token, $number,

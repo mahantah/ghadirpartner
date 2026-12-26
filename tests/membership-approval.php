@@ -17,7 +17,7 @@ function db($write,$fn){
 function homa_token_send($url,$token,$number,$body,$sender){
     global $calls,$commit,$bad;
     ++$calls;
-    $bad=!$commit || $number!=='09000000000' || !str_contains($body,'تأیید شد');
+    $bad=!$commit || $number!=='09000000000' || false === strpos($body,'تأیید شد');
     return ['meta'=>['ok'=>$calls===1]];
 }
 foreach ([
