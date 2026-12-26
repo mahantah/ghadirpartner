@@ -299,6 +299,7 @@ class CustomerPurchaseReportStage:
         "lib/wallet-refund-route.php",
         "lib/portal-account.php",
         "lib/portal-account-route.php",
+        "assets/create-popups-v1.css", "assets/create-popups-v1.js",
         "lib/membership-approval.php",
         "lib/portal-account-staff-route.php",
         "assets/portal-customer-access.js",
@@ -1679,6 +1680,10 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
         index = self._insert(index, wallet_route, staff_access + "\n" + wallet_route)
         access_asset = '<script defer src="/assets/portal-customer-access.js?v=1"></script>'
         app = self._insert(app, closing, access_asset + "\n" + closing)
+        popup_links = ('<link rel="stylesheet" href="/assets/create-popups-v1.css">'
+                       '<script defer src="/assets/create-popups-v1.js"></script>')
+        if popup_links not in app:
+            app = self._insert(app, "</body>", popup_links + "</body>")
         app, router = self.stage_account_refunds(app, router)
         output.mkdir(parents=True, exist_ok=True)
         for name in self._files:
