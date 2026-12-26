@@ -1686,6 +1686,8 @@ if(!empty($u['portal_delegate_owner'])&&isset($u['portal_access_level'])){
         if popup_links not in app:
             app = self._insert(app, closing, popup_links + closing)
         edit_link = '<script defer src="/assets/customer-edit-fields-v1.js"></script>'
+        app = app.replace(edit_link, edit_link.replace('.js"', '.js?v=2"'))
+        edit_link = edit_link.replace('.js"', '.js?v=2"')
         if edit_link not in app:
             app = self._insert(app, closing, edit_link + closing)
         app, router = self.stage_account_refunds(app, router)
