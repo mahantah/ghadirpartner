@@ -345,6 +345,27 @@ def main() -> None:
                         raise
                     print("Verified warehouse exit report and export")
             return
+        guest = "lib/guest-catalog.php"
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and guest in changed and changed <= {
+            guest, "scripts/guest-stage.py", "tests/guest-catalog.php", "scripts/release-portal-phase-one.py",
+        }:
+            subprocess.run(["php", str(ROOT / "tests/guest-catalog.php")], check=True)
+            release = PhaseOneRelease(ftp, site)
+            target = "partners/index.php"
+            original = release.read(target)
+            updated = import_module("guest-stage").stage_guest(original)
+            data = (ROOT / guest).read_bytes()
+            for code in (updated, data):
+                subprocess.run(["php", "-l"], input=code, capture_output=True, check=True)
+            if sys.argv[1] == "apply":
+                release.publish(guest, data)
+                if release.read(guest) != data or release.read(target) != original:
+                    raise RuntimeError("Guest staging mismatch")
+                release.publish(target, updated)
+                if release.read(target) != updated:
+                    raise RuntimeError("Guest deployment mismatch")
+                print("Verified public prices and agent restriction")
+            return
         customer_asset = "assets/customer-edit-fields-v1.js"
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and customer_asset in changed and changed <= {
             customer_asset, "scripts/release-portal-phase-one.py", "scripts/stage-customer-purchase-report.py",
