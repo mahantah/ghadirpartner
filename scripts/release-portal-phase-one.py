@@ -316,6 +316,35 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/exit-history.cjs" in changed and changed <= {
+            "scripts/exit-history.cjs", "tests/exit-history.cjs", "scripts/release-portal-phase-one.py",
+        }:
+            subprocess.run(["node", "tests/exit-history.cjs"], cwd=ROOT, check=True)
+            release = PhaseOneRelease(ftp, site)
+            names = ["index.php", "app.html"]
+            with TemporaryDirectory() as work:
+                files = {name: Path(work) / name for name in names}
+                old = {name: release.read(name) for name in names}
+                for name in names:
+                    files[name].write_bytes(old[name])
+                subprocess.run(["node", str(ROOT / "scripts/exit-history.cjs"), str(files["app.html"]), str(files["index.php"])], check=True)
+                subprocess.run(["php", "-l", str(files["index.php"])], capture_output=True, check=True)
+                if sys.argv[1] == "apply":
+                    new = {name: files[name].read_bytes() for name in names}
+                    if any(release.read(name) != old[name] for name in names):
+                        raise RuntimeError("Report source changed")
+                    try:
+                        for name in names:
+                            release.publish(name, new[name])
+                            if release.read(name) != new[name]:
+                                raise RuntimeError("Report verification failed")
+                    except Exception:
+                        for name in reversed(names):
+                            if release.read(name) == new[name]:
+                                release.publish(name, old[name])
+                        raise
+                    print("Verified warehouse exit report and export")
+            return
         customer_asset = "assets/customer-edit-fields-v1.js"
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and customer_asset in changed and changed <= {
             customer_asset, "scripts/release-portal-phase-one.py", "scripts/stage-customer-purchase-report.py",
