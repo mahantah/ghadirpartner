@@ -98,4 +98,27 @@ if ($status === 'pending') {
 if ($status === 'duplicate_id') {
     fail('این کد ملی قبلاً ثبت شده است. اگر حساب دارید وارد شوید یا با پشتیبانی تماس بگیرید.', 409);
 }
+// Notify only after the new request has committed.
+if ($status === 'created') {
+    try {
+        $recipient = db(false, static function(array $state): string {
+            $numbers = [];
+            foreach ($state['users'] ?? [] as $user) {
+                if (empty($user['active']) || !in_array('admin', (array)($user['roles'] ?? []), true)) continue;
+                $number = clean_mobile($user['mobile'] ?? '');
+                if (preg_match('/^09[0-9]{9}$/D', $number)) $numbers[$number] = $number;
+            }
+            return count($numbers) === 1 ? reset($numbers) : '';
+        });
+        $token = trim((string)($cfg['homa_api_token'] ?? ''));
+        $endpoint = trim((string)($cfg['homa_api_endpoint'] ?? $membership->smsEndpoint()));
+        $sender = trim((string)($cfg['homa_sender_id'] ?? $cfg['homa_sender_number'] ?? ''));
+        if (!$recipient || !$token || !$endpoint) throw new RuntimeException();
+        $result = homa_token_send($endpoint, $token, $recipient,
+            'قدیر پارتنر: درخواست عضویت جدید با چهار رقم پایانی ' . substr($mobile, -4) . ' در انتظار بررسی شماست.', $sender);
+        if (empty($result['meta']['ok'])) throw new RuntimeException();
+    } catch (Throwable $e) {
+        error_log('Membership admin notification unavailable');
+    }
+}
 out(['ok' => true, 'status' => 'pending'], 201);
