@@ -1,0 +1,69 @@
+{
+  "revision": 0,
+  "theme": "teal",
+  "columns": 3,
+  "interval": 10,
+  "opening": 9,
+  "closing": 18,
+  "minimum": 0,
+  "notice": "",
+  "busy": "",
+  "wallet": true,
+  "banners": true,
+  "actions": [
+    {
+      "id": "documents",
+      "label": "فاکتورهای من",
+      "icon": "Receipt",
+      "visible": true
+    },
+    {
+      "id": "offers",
+      "label": "طرح‌های من",
+      "icon": "Gift",
+      "visible": true
+    },
+    {
+      "id": "new",
+      "label": "ثبت سفارش",
+      "icon": "Cart",
+      "visible": true
+    },
+    {
+      "id": "serials",
+      "label": "سریال‌های من",
+      "icon": "Serials",
+      "visible": true
+    },
+    {
+      "id": "catalog",
+      "label": "قیمت و موجودی",
+      "icon": "Price",
+      "visible": true
+    },
+    {
+      "id": "summary",
+      "label": "گزارش‌ها",
+      "icon": "Report",
+      "visible": true
+    }
+  ],
+  "nav": [
+    {
+      "id": "home",
+      "label": "پیشخوان"
+    },
+    {
+      "id": "catalog",
+      "label": "لیست قیمت"
+    },
+    {
+      "id": "new",
+      "label": "ثبت سفارش"
+    },
+    {
+      "id": "orders",
+      "label": "سفارشات من"
+    }
+  ]
+}
