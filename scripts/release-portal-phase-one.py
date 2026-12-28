@@ -355,18 +355,11 @@ def main() -> None:
             original = release.read(target)
             candidate = original.replace(b"\r\n", b"\n")
             source = (ROOT / membership).read_bytes().replace(b"\r\n", b"\n")
-            old = b"""    foreach ($state['registration_requests'] ?? [] as $request) {
-        if (clean_mobile($request['mobile'] ?? '') === $mobile && ($request['status'] ?? 'pending') === 'pending') {
-            return 'pending';
-        }
-    }
-"""
-            response = b"    out(['ok' => true, 'status' => 'pending']);"
-            if candidate.count(old) != 1 or candidate.count(response) != 1 or b"$membership->verify(" not in candidate:
-                raise RuntimeError("Membership route differs from reviewed checks")
-            checks = source[source.index(b"    $normalize ="):source.index(b"    $state['registration_requests'][]")]
-            errors = source[source.index(b"    fail(", source.index(b"if ($status === 'pending')")):source.rindex(b"\n}\nout(")]
-            candidate = candidate.replace(old, checks).replace(response, errors)
+            marker = b"out(['ok' => true, 'status' => 'pending'], 201);"
+            start = b"// Notify only after"
+            if candidate.count(marker) != 1 or start in candidate or b"return 'created';" not in candidate:
+                raise RuntimeError("Unexpected membership source")
+            candidate = candidate.replace(marker, source[source.index(start):source.index(marker)] + marker)
             subprocess.run(["php", "-l"], input=candidate, check=True, capture_output=True)
             if sys.argv[1] == "apply":
                 if release.read(target) != original:
@@ -374,7 +367,7 @@ def main() -> None:
                 release.publish(target, candidate)
                 if release.read(target) != candidate:
                     raise RuntimeError("Registration update verification failed")
-                print("Verified membership duplicate checks")
+                print("Verified new membership admin alert")
             return
         guest = "lib/guest-catalog.php"
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and guest in changed and changed <= {
