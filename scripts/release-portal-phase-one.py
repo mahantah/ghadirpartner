@@ -345,6 +345,37 @@ def main() -> None:
                         raise
                     print("Verified warehouse exit report and export")
             return
+        membership = "lib/portal-membership-route.php"
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and membership in changed:
+            if changed - {membership, "tests/membership-unique.php", "scripts/release-portal-phase-one.py"}:
+                raise RuntimeError("Unexpected files in membership release")
+            subprocess.run(["php", str(ROOT / "tests/membership-unique.php")], check=True)
+            release = PhaseOneRelease(ftp, site)
+            target = "partners/" + membership
+            original = release.read(target)
+            candidate = original.replace(b"\r\n", b"\n")
+            source = (ROOT / membership).read_bytes().replace(b"\r\n", b"\n")
+            old = b"""    foreach ($state['registration_requests'] ?? [] as $request) {
+        if (clean_mobile($request['mobile'] ?? '') === $mobile && ($request['status'] ?? 'pending') === 'pending') {
+            return 'pending';
+        }
+    }
+"""
+            response = b"    out(['ok' => true, 'status' => 'pending']);"
+            if candidate.count(old) != 1 or candidate.count(response) != 1 or b"$membership->verify(" not in candidate:
+                raise RuntimeError("Membership route differs from reviewed checks")
+            checks = source[source.index(b"    $normalize ="):source.index(b"    $state['registration_requests'][]")]
+            errors = source[source.index(b"    fail(", source.index(b"if ($status === 'pending')")):source.rindex(b"\n}\nout(")]
+            candidate = candidate.replace(old, checks).replace(response, errors)
+            subprocess.run(["php", "-l"], input=candidate, check=True, capture_output=True)
+            if sys.argv[1] == "apply":
+                if release.read(target) != original:
+                    raise RuntimeError("Registration source changed")
+                release.publish(target, candidate)
+                if release.read(target) != candidate:
+                    raise RuntimeError("Registration update verification failed")
+                print("Verified membership duplicate checks")
+            return
         guest = "lib/guest-catalog.php"
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and guest in changed and changed <= {
             guest, "scripts/guest-stage.py", "tests/guest-catalog.php", "scripts/release-portal-phase-one.py",

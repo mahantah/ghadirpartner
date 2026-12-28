@@ -62,11 +62,22 @@ $status = db(true, static function (array &$state) use ($membership, $mobile, $c
     if (mobile_identity_in_use($state, $mobile)) {
         return 'existing';
     }
-    foreach ($state['registration_requests'] ?? [] as $request) {
-        if (clean_mobile($request['mobile'] ?? '') === $mobile && ($request['status'] ?? 'pending') === 'pending') {
-            return 'pending';
+    $normalize = static fn($value) => preg_replace('/[^0-9]/', '', strtr((string)$value,
+        array_combine(preg_split('//u', '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', -1, PREG_SPLIT_NO_EMPTY), str_split('01234567890123456789'))));
+    $id = $normalize($nationalId);
+    $duplicateId = false;
+    foreach (['customers', 'registration_requests'] as $group) {
+        foreach ($state[$group] ?? [] as $row) {
+            if (!is_array($row)) continue;
+            $pending = ($row['status'] ?? 'pending') === 'pending';
+            if ($group === 'registration_requests' && !$pending && ($row['status'] ?? '') !== 'approved') continue;
+            if (clean_mobile($normalize($row['mobile'] ?? '')) === $mobile) {
+                return $group === 'registration_requests' && $pending ? 'pending' : 'existing';
+            }
+            if ($id !== '' && $normalize($row['national_id'] ?? '') === $id) $duplicateId = true;
         }
     }
+    if ($duplicateId) return 'duplicate_id';
     $state['registration_requests'][] = $details + [
         'id' => $state['next_registration']++, 'name' => trim($name), 'mobile' => $mobile,
         'password_hash' => password_hash($password, PASSWORD_DEFAULT), 'mobile_verified_at' => now(),
@@ -82,6 +93,9 @@ if ($status === 'existing') {
     fail('این شماره به یک حساب متصل است. از صفحهٔ ورود استفاده کنید.', 409);
 }
 if ($status === 'pending') {
-    out(['ok' => true, 'status' => 'pending']);
+    fail('برای این شماره قبلاً درخواست عضویت ثبت شده و در انتظار تأیید است.', 409);
+}
+if ($status === 'duplicate_id') {
+    fail('این کد ملی قبلاً ثبت شده است. اگر حساب دارید وارد شوید یا با پشتیبانی تماس بگیرید.', 409);
 }
 out(['ok' => true, 'status' => 'pending'], 201);
