@@ -345,6 +345,56 @@ def main() -> None:
                         raise
                     print("Verified warehouse exit report and export")
             return
+        settings = ["assets/partner-settings.json", "assets/partner-settings.css",
+                    "assets/partner-settings.js", "lib/partner-settings.php"]
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and settings[0] in changed:
+            if changed != set(settings + ["tests/partner-settings.php", "scripts/release-portal-phase-one.py"]):
+                raise RuntimeError("Unexpected settings release")
+            data = {key: (ROOT / key).read_bytes() for key in settings}
+            subprocess.run(["node", "--check", str(ROOT / settings[2])], check=True)
+            with TemporaryDirectory() as work:
+                tmp = Path(work)
+                (tmp / "fixture-only").touch()
+                (tmp / "storage").mkdir()
+                for key in settings + ["tests/partner-settings.php"]:
+                    (tmp / key).parent.mkdir(exist_ok=True)
+                    (tmp / key).write_bytes((ROOT / key).read_bytes())
+                subprocess.run(["php", str(tmp / "tests/partner-settings.php")], check=True)
+            release = PhaseOneRelease(ftp, site)
+            route = "lib/order-intake-route.php"
+            original = {key: release.read(key) for key in [route, "app.html"]}
+            marker = b"declare(strict_types=1);"
+            anchor = b'<script defer src="/assets/app-errors.js?v=1"></script>'
+            if original[route].count(marker) != 1 or original["app.html"].count(anchor) != 1:
+                raise RuntimeError("Settings anchors changed")
+            data[route] = original[route].replace(marker, marker + b"\nrequire_once __DIR__.'/partner-settings.php';")
+            data["app.html"] = original["app.html"].replace(anchor, anchor +
+                b'\n<link rel="stylesheet" href="/assets/partner-settings.css?v=1">\n<script defer src="/assets/partner-settings.js?v=1"></script>')
+            subprocess.run(["php", "-l"], input=data[route], capture_output=True, check=True)
+            for key in settings:
+                try:
+                    existing = release.read(key)
+                except error_perm as exc:
+                    if not str(exc).startswith("550"):
+                        raise
+                else:
+                    if existing != data[key]:
+                        raise RuntimeError("Settings asset already exists: " + key)
+            if sys.argv[1] == "apply":
+                try:
+                    for key, content in data.items():
+                        if key in original and release.read(key) != original[key]:
+                            raise RuntimeError("Live source changed")
+                        release.publish(key, content)
+                        if release.read(key) != content:
+                            raise RuntimeError("Settings publish verification failed")
+                except Exception:
+                    for key in reversed(original):
+                        if release.read(key) == data[key]:
+                            release.publish(key, original[key])
+                    raise
+                print("Verified partner settings installation")
+            return
         membership = "lib/portal-membership-route.php"
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and membership in changed:
             if changed - {membership, "tests/membership-unique.php", "scripts/release-portal-phase-one.py"}:
