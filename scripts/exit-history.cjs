@@ -39,7 +39,34 @@ function browser(o){
  if(!batches.length&&!extra.length)return [];
  return gpDatedBatches({...o,shipment_batches:batches.concat(extra)}).map(event=>({...event,o}));
 }
-const php=`function gp_exit_report_events_v40(array $s,array $o): array {
+const php=`function gp_sales_index(array $movements): array {
+    $out=[];$seen=[];
+    foreach($movements as $m){
+        if(($m['type']??'')!=='sale_out'||empty($m['created_at'])||empty($m['product'])||(int)($m['qty']??0)<1||(int)($m['order_id']??0)<1)continue;
+        if(!empty($m['id'])){
+            if(isset($seen[$m['id']]))continue;
+            $seen[$m['id']]=true;
+        }
+        $out[(int)$m['order_id']][]=$m;
+    }
+    return $out;
+}
+function gp_exit_report_events_v40(array $s,array $o): array {
+    $sales=$s['gp_sales_by_order'][(int)($o['id']??0)]??[];
+    if($sales){
+        $events=[];
+        foreach($sales as $sale){
+            $at=$sale['created_at'];$by=$sale['created_by']??'';
+            $shipping=$o['shipping_type']??'';
+            foreach($o['shipment_batches']??[] as $batch){
+                if(($batch['at']??'')===$at){$shipping=$batch['shipping_type']??$shipping;break;}
+            }
+            $key=$at.'|'.$by;
+            if(!isset($events[$key]))$events[$key]=['at'=>$at,'by'=>$by,'shipping_type'=>$shipping,'items'=>[]];
+            $events[$key]['items'][]=['product'=>$sale['product'],'qty'=>(int)$sale['qty'],'serials'=>$sale['serials']??[]];
+        }
+        return array_values($events);
+    }
     $batches=array_values(array_filter($o['shipment_batches']??[],fn($b)=>!empty($b['at'])&&!empty($b['items'])&&is_array($b['items'])));
     $known=[];$countsOnly=[];
     foreach($batches as $batch)foreach($batch['items'] as $item){
@@ -95,6 +122,50 @@ function patch(app,index){
    const i=index.indexOf('function gp_exit_report_events_v40('),j=index.indexOf('function gp_dated_batches_v1(',i);
    if(a<0||b<a||i<0||j<i||!app.slice(a,b).includes('batches.concat(extra)')||!index.slice(i,j).includes('gp_dated_batches_v1($s,$o)'))throw Error('Unexpected exit report');
    const js=browser.toString().replace('function browser','function exitEvents');
+   const route=index.indexOf("if($p==='/export/exit.xlsx'){",j);
+   const loop=index.indexOf("foreach($s['orders']??[] as $o){",route);
+   const sort=index.indexOf('usort($data',loop);
+   if(route<0||loop<route||sort<loop||sort-loop>4000)throw Error('Unexpected export layout');
+   index=index.slice(0,sort)+`if(($_GET['view']??'')==='warehouse_rows'){
+        header('Cache-Control: no-store');
+        out(['rows'=>array_map(static fn($r)=>array_intersect_key($r,array_flip(['date','order','product','qty','shipping','by'])),$data)]);
+    }
+    `+index.slice(sort);
+   index=index.slice(0,loop)+`$exitMovements=$s['warehouse_movements']??[];
+    if(!$exitMovements&&function_exists('ghadir_mysql_pdo')){
+        $cursor=ghadir_mysql_pdo()->query('SELECT record_json FROM ghadir_inventory_movements ORDER BY row_position,record_id');
+        while(($record=$cursor->fetchColumn())!==false)$exitMovements[]=json_decode($record,true,512,JSON_THROW_ON_ERROR);
+        $cursor->closeCursor();
+    }
+    $s['gp_sales_by_order']=gp_sales_index($exitMovements);
+    unset($exitMovements);
+    `+index.slice(loop);
+   app=once(app,'function renderExitReport(){',`let gpExitGeneration=0;
+async function renderExitReport(){
+ const generation=++gpExitGeneration;
+ const reportOrders=ORD;
+ try{
+   const result=await req('/export/exit.xlsx?view=warehouse_rows');
+   if(generation!==gpExitGeneration||reportOrders!==ORD)return;
+   if(!Array.isArray(result.rows))throw Error();
+   const allowed=new Map(ORD.map(o=>[String(o.number),o]));
+   const events=[];
+   for(const row of result.rows){
+     const o=allowed.get(String(row.order));
+     if(o)events.push({o,m:{at:row.date,by:row.by},items:[{product:row.product,qty:row.qty}],shipping_type:row.shipping});
+   }
+   gpRenderExitRows(events);
+ }catch(e){
+   if(generation===gpExitGeneration){
+     $('repCount').textContent='دریافت گزارش خروج ناموفق بود. دوباره تلاش کنید.';
+     $('repBody').replaceChildren();
+   }
+ }
+}
+function gpRenderExitRows(events){`);
+   app=once(app,'function exitRows(){','function exitRows(events){');
+   app=once(app,'ORD.forEach(o=>all.push(...exitEvents(o)));','if(events)all=events;else ORD.forEach(o=>all.push(...exitEvents(o)));');
+   app=once(app,'let base=exitRows(),rows=[];','let base=exitRows(events),rows=[];');
    return {app:once(app,app.slice(a,b),js+'\n'),index:once(index,index.slice(i,j),php)};
  }
  const start=app.indexOf('function exitMeta(o){'),end=app.indexOf('function exitItemQty(',start);
