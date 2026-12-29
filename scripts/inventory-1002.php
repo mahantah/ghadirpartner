@@ -9,10 +9,12 @@ function gp1002_project(array $s): array {
     foreach ($s['customers'] as $c) {
         if (in_array($c['code']??null,['1002',1002],true)) $matches[]=$c;
     }
-    if (count($matches)!==1 || !empty($matches[0]['deleted'])) throw new DomainException();
+    if (!$matches) throw new DomainException('code_missing');
+    if (count($matches)!==1) throw new DomainException('code_not_unique');
+    if (!empty($matches[0]['deleted'])) throw new DomainException('code_deleted');
     $customer=$matches[0];$id=gp1002_id($customer['id']??null);
     foreach($s['customers'] as $c) {
-        if ((string)($c['id']??'')===$id && !in_array($c['code']??null,['1002',1002],true)) throw new DomainException();
+        if ((string)($c['id']??'')===$id && !in_array($c['code']??null,['1002',1002],true)) throw new DomainException('ambiguous_id');
     }
     $products=[];$tracked=[];
     foreach($s['products'] as $p){
@@ -112,5 +114,8 @@ try{
     $json=json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
     header('X-Inventory-Contract: partner-1002-v1');
     if($_SERVER['REQUEST_METHOD']==='GET')echo $json;
-}catch(DomainException $e){header('X-Inventory-Step: '.$stage);gp1002_error(409,'contract_conflict');}
+}catch(DomainException $e){
+    $reason=$e->getMessage();
+    if(in_array($reason,['code_missing','code_not_unique','code_deleted','ambiguous_id'],true))$stage=$reason;
+    header('X-Inventory-Step: '.$stage);gp1002_error(409,'contract_conflict');}
 catch(Throwable $e){header('X-Inventory-Step: '.$stage);gp1002_error(503,'inventory_unavailable');}

@@ -355,7 +355,7 @@ def main() -> None:
                         else:
                             release.publish(target,current)
                     raise
-                print("Verified read-only inventory connector access controls")
+                print("Verified read-only inventory access and contract guard")
             return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/my-payment.php" in changed:
             names = ["lib/my-pay-client.php","lib/my-pay.php","scripts/my-payment.php"]
