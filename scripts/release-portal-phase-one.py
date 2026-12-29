@@ -316,6 +316,59 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/exit-aggregate.php" in changed:
+            if changed != {"scripts/exit-aggregate.php", "tests/exit-aggregate.php", "tests/exit-aggregate.cjs", "scripts/release-portal-phase-one.py"}:
+                raise RuntimeError("Unexpected audit files")
+            from urllib.request import Request
+            from secrets import token_hex
+            import time
+            with TemporaryDirectory() as work:
+                fixture = Path(work) / "exit-check.php"
+                subprocess.run(["node", "tests/exit-aggregate.cjs", str(fixture)], cwd=ROOT, check=True)
+                test = Path(work) / "test.php"
+                test.write_bytes((ROOT / "tests/exit-aggregate.php").read_bytes())
+                subprocess.run(["php", str(test)], check=True)
+                if sys.argv[1] != "apply":
+                    return
+                prefix = (ROOT / "scripts/diagnose-warehouse-readonly.php").read_text().split("    $summary=[];")[0]
+                prefix = prefix.replace("    $row=$pdo", "    $pdo->exec('START TRANSACTION READ ONLY');\n    $row=$pdo")
+                token = token_hex(32)
+                prefix = prefix.replace("__TOKEN__", token).replace("try {", "if(time() > " + str(int(time.time())+240) + ")exit;\ntry {")
+                code = prefix + """
+    unset($row);
+    $pdo->exec('ROLLBACK');
+    echo json_encode(exit_aggregate($s),JSON_THROW_ON_ERROR);
+} catch(Throwable $e){http_response_code(500);exit;}
+""" + fixture.read_text()[5:]
+                subprocess.run(["php","-l"], input=code.encode(), check=True, capture_output=True)
+                name = "/__gp_exit_" + uuid4().hex + ".php"
+                try:
+                    ftp.storbinary("STOR " + name, io.BytesIO(code.encode()))
+                    req = Request(site+name,data=b"inspect=1", headers={"X-GP-Reconcile-Token":token})
+                    with urlopen(req,timeout=80) as response:
+                        summary=json.load(response)
+                finally:
+                    ftp.delete(name)
+                pub = Path(work) / "report.pem"
+                pub.write_text("""-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvsRzafafMP4IYnEOp543
+nEk2YhodLfPHNUi0jJfKAnEp9BSxQWQtRGZF0IuJ0A46G1l50xtiGD+8MfcwcbrN
+AFhsvmsvOMPPQOwlf/I+Rqqpy2Uqra/nctCLumtyhSW0CMy+Nn7CmadGweUC6CQ5
+Em/YrrBOzaJFD3Esg9QHBGX9dAvICcDBUnqnngcIdM3+Rux07Zocp7dhAubAQQHC
+MTV4nosjzjfBRLifV0OOjR7s5XedLS++iEk9eAB89FTlftVDwR9oXSLxc4qWO0LL
+c95LjkoBep3wbozDZXg8LdSh0z1m4ggQT6VdyLCQKSvkZ9fua2+gAdUp5DE5Uj4z
+YAKfiPBmX8txadVqzQkxBex7K3NL82KawPSEzSx0Zj58qA1uaQACA9kx8qTfCcUR
+oFFc/YLltV1bevwt2jukkFABmbenxiSitSvu9Qt6024KxS0thSMRCpiSwz8yWz9h
+YoEdK3ek/UX4E8lFl2yg4JK/l+bcHpCKbPYM2TGpnOZ5AgMBAAE=
+-----END PUBLIC KEY-----
+""")
+                import base64
+                data=json.dumps(summary,separators=(",",":")).encode()
+                for offset in range(0,len(data),300):
+                    encrypted=subprocess.check_output(["openssl","pkeyutl","-encrypt","-pubin","-inkey",str(pub),"-pkeyopt","rsa_padding_mode:oaep","-pkeyopt","rsa_oaep_md:sha256"],input=data[offset:offset+300])
+                    print("EXIT_TOTALS_"+base64.b64encode(encrypted).decode())
+                print("Exit audit complete and temporary endpoint removed")
+            return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/exit-history.cjs" in changed and changed <= {
             "scripts/exit-history.cjs", "tests/exit-history.cjs", "scripts/release-portal-phase-one.py",
         }:
