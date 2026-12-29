@@ -16,4 +16,14 @@ $s['customers']=[['id'=>77,'code'=>1002,'mobile'=>'private']];
 $s['orders']=[['partial_exit'=>false,'wallet'=>'private','items'=>[['serials'=>['00001','00002'],'note'=>'private']+$line]]+$base];
 $a=gp1002_project($s);
 if(strpos(json_encode($a),'private')!==false||$a['orders'][0]['items'][0]['serials']!==['00001','00002'])throw new Exception();
+$s['orders'][]=['customer_id'=>99,'id'=>987]+$base;
+foreach([['deleted'=>true],['deleted'=>'1'],['active'=>0],['active'=>false]] as $flags){
+    $s['customers']=[['id'=>99,'code'=>'1002']+$flags,['id'=>77,'code'=>1002,'active'=>true]];
+    $a=gp1002_project($s);
+    if($a['customer']['id']!=='77'||count($a['orders'])!==1||$a['orders'][0]['id']!=='88')throw new Exception('scope');
+    $s['customers'][1]['active']=false;
+    try{gp1002_project($s);throw new Exception();}catch(DomainException $e){if($e->getMessage()!=='code_inactive')throw $e;}
+}
+$s['customers']=[['id'=>77,'code'=>1002],['id'=>77,'code'=>1002,'deleted'=>true]];
+try{gp1002_project($s);throw new Exception();}catch(DomainException $e){if($e->getMessage()!=='ambiguous_id')throw $e;}
 echo 'Partner contract passed';

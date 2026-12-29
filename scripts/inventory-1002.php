@@ -5,17 +5,22 @@ function gp1002_id($id): string {
     return (string)$id;
 }
 function gp1002_project(array $s): array {
-    $matches=[];
+    $matches=[];$found=false;
     foreach ($s['customers'] as $c) {
-        if (in_array($c['code']??null,['1002',1002],true)) $matches[]=$c;
+        if (!in_array($c['code']??null,['1002',1002],true)) continue;
+        $found=true;
+        if (!empty($c['deleted'])) continue;
+        if (array_key_exists('active',$c) && !in_array($c['active'],[true,1,'1'],true)) continue;
+        $matches[]=$c;
     }
-    if (!$matches) throw new DomainException('code_missing');
+    if (!$matches) throw new DomainException($found?'code_inactive':'code_missing');
     if (count($matches)!==1) throw new DomainException('code_not_unique');
-    if (!empty($matches[0]['deleted'])) throw new DomainException('code_deleted');
-    $customer=$matches[0];$id=gp1002_id($customer['id']??null);
+    $id=gp1002_id($matches[0]['id']??null);
+    $owners=0;
     foreach($s['customers'] as $c) {
-        if ((string)($c['id']??'')===$id && !in_array($c['code']??null,['1002',1002],true)) throw new DomainException('ambiguous_id');
+        if ((string)($c['id']??'')===$id) ++$owners;
     }
+    if($owners!==1)throw new DomainException('ambiguous_id');
     $products=[];$tracked=[];
     foreach($s['products'] as $p){
         if(!empty($p['deleted'])||!empty($p['hidden'])||!($p['active']??true))continue;
@@ -74,7 +79,7 @@ function gp1002_snapshot(PDO $db,string &$stage):array {
             $q->closeCursor();
             if(!is_array($rows))throw new RuntimeException();
             if($name==='customers'){
-                $rows=array_map(static fn($c)=>array_intersect_key($c,array_flip(['id','code','deleted'])),$rows);
+                $rows=array_map(static fn($c)=>array_intersect_key($c,array_flip(['id','code','deleted','active'])),$rows);
                 $owner=gp1002_project(['customers'=>$rows,'products'=>[],'orders'=>[]])['customer']['id'];
             }
             if($name==='orders')$rows=array_filter($rows,static fn($o)=>in_array($o['customer_id']??null,[$owner,(int)$owner],true));
@@ -116,6 +121,6 @@ try{
     if($_SERVER['REQUEST_METHOD']==='GET')echo $json;
 }catch(DomainException $e){
     $reason=$e->getMessage();
-    if(in_array($reason,['code_missing','code_not_unique','code_deleted','ambiguous_id'],true))$stage=$reason;
+    if(in_array($reason,['code_missing','code_not_unique','code_inactive','ambiguous_id'],true))$stage=$reason;
     header('X-Inventory-Step: '.$stage);gp1002_error(409,'contract_conflict');}
 catch(Throwable $e){header('X-Inventory-Step: '.$stage);gp1002_error(503,'inventory_unavailable');}
