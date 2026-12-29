@@ -316,6 +316,56 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "myghadir-feed/index.php" in changed:
+            from urllib.error import HTTPError
+            from urllib.request import Request
+            import base64, time
+            folder="myghadir-feed"
+            required={folder+"/"+n for n in ["index.php",".htaccess","partner1002.php","read.php","install.php.in"]}
+            if changed != required | {"scripts/release-portal-phase-one.py","tests/myghadir-feed.php"}:
+                raise RuntimeError("Unexpected feed change")
+            release=PhaseOneRelease(ftp,site)
+            src=ROOT / folder
+            modules={n:base64.b64encode((src/n).read_bytes()).decode() for n in ["partner1002.php","read.php"]}
+            literal="["+",".join("'"+k+"'=>'"+v+"'" for k,v in modules.items())+"]"
+            bootstrap=(src/"install.php.in").read_text().replace("__MODULES__",literal).replace("__EXPIRES__",str(int(time.time())+420)).encode()
+            for code in [bootstrap]+[f.read_bytes() for f in src.glob("*.php")]:
+                subprocess.run(["php","-l"],input=code,capture_output=True,check=True)
+            subprocess.run(["php","tests/myghadir-feed.php"],cwd=ROOT,check=True)
+            if sys.argv[1]=="apply":
+                if any(n.strip("/")==folder for n in ftp.nlst("/")):
+                    raise RuntimeError("Existing feed directory")
+                stage="gp-feed-setup-"+os.environ["GITHUB_SHA"][:16]+".php"
+                release.publish(stage,bootstrap)
+                try:
+                    for _ in range(90):
+                        try:
+                            with urlopen(site+"/"+stage,timeout=20) as res:
+                                if res.read()==b"READY":
+                                    break
+                        except HTTPError as e:
+                            if e.code!=404:
+                                raise
+                        time.sleep(3)
+                    else:
+                        raise RuntimeError("Private setup timed out")
+                finally:
+                    ftp.delete("/"+stage)
+                ftp.mkd("/"+folder)
+                for n in [".htaccess","index.php"]:
+                    path=folder+"/"+n
+                    release.publish(path,(src/n).read_bytes())
+                    if release.read(path)!=(src/n).read_bytes():
+                        raise RuntimeError("Feed mismatch")
+                for suffix,method,expected in [("/","GET",401),("/index.php","GET",401),("/","POST",405)]:
+                    try:
+                        with urlopen(Request(site+"/"+folder+suffix,method=method),timeout=15):
+                            raise RuntimeError("Expected restricted endpoint")
+                    except HTTPError as e:
+                        if e.code!=expected:
+                            raise
+                print("Verified private setup and read-only feed")
+            return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/inventory-1002.php" in changed:
             if changed - {"scripts/inventory-1002.php","tests/inventory-1002.php","scripts/release-portal-phase-one.py"}:
                 raise RuntimeError("Unexpected inventory connector release")

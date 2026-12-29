@@ -1,0 +1,27 @@
+<?php
+declare(strict_types=1);
+ini_set('display_errors','0');
+umask(0077);
+header('Cache-Control: no-store');
+if(time()>__EXPIRES__ || empty($_SERVER['HTTPS']) || $_SERVER['HTTPS']==='off'||($_SERVER['HTTP_HOST']??'')!=='ghadirpartner.ir'){http_response_code(404);exit;}
+$base=dirname(__DIR__).'/gp1002-private';
+$files=__MODULES__;
+if($_SERVER['REQUEST_METHOD']==='POST'){
+    $data=file_get_contents('php://input',false,null,0,130);
+    if(!preg_match('/^[a-f0-9]{64}:[a-f0-9]{64}$/D',$data)||!hash_equals('c2d9d427e9ec895e55f81726f264d4366cc2ad5e2d6679c23f4c403b1694ba06',hash('sha256',$data))){http_response_code(403);exit;}
+    if(is_link($base)||file_exists($base)||!mkdir($base,0700)){http_response_code(409);exit;}
+    $files['feed.php']=base64_encode("<?php\nif(!defined('GP_FEED'))exit;\nreturn ['digest'=>'".substr($data,65)."','source'=>".var_export(__DIR__.'/config.php',true)."];\n");
+    foreach($files as $file=>$encoded){
+        $content=base64_decode($encoded,true);
+        $target=$base.'/'.$file;
+        if(file_put_contents($target,$content)!==strlen($content)||!chmod($target,0600)){http_response_code(500);exit;}
+    }
+    http_response_code(201);exit;
+}
+if(!is_file($base.'/feed.php')){http_response_code(404);exit;}
+define('GP_FEED',true);
+require $base.'/read.php';
+$settings=require $base.'/feed.php';
+$payload=readPartner1002($settings);
+if($payload->customer['code']!=='1002') {http_response_code(500);exit;}
+echo 'READY';
