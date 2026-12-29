@@ -316,6 +316,39 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/my-payment.php" in changed:
+            names = ["lib/my-pay-client.php","lib/my-pay.php","scripts/my-payment.php"]
+            if changed != set(names + ["scripts/release-portal-phase-one.py","tests/my-pay.php"]):
+                raise RuntimeError("Unexpected payment files")
+            from urllib.error import HTTPError
+            release = PhaseOneRelease(ftp, site)
+            data = {}
+            for name in names:
+                target = name.replace("scripts/","")
+                data[target] = (ROOT / name).read_bytes()
+                subprocess.run(["php","-l"],input=data[target],check=True,capture_output=True)
+                try:
+                    current=release.read(target)
+                except error_perm as exc:
+                    if not str(exc).startswith("550"):
+                        raise
+                else:
+                    if current!=data[target]:
+                        raise RuntimeError("Payment path already used")
+            subprocess.run(["php",str(ROOT / "tests/my-pay.php")],check=True)
+            if sys.argv[1]=="apply":
+                for target,source in data.items():
+                    release.publish(target,source)
+                    if release.read(target)!=source:
+                        raise RuntimeError("Payment publish check failed")
+                try:
+                    with urlopen(site+"/my-payment.php",timeout=15):
+                        raise RuntimeError("Authentication missing")
+                except HTTPError as exc:
+                    if exc.code!=401:
+                        raise
+                print("Verified isolated payment endpoint and authentication")
+            return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/exit-history.cjs" in changed:
             if changed != {"tests/exit-aggregate.php", "scripts/exit-aggregate.php", "scripts/exit-history.cjs", "tests/exit-history.cjs", "scripts/release-portal-phase-one.py"}:
                 raise RuntimeError("Unexpected audit files")
