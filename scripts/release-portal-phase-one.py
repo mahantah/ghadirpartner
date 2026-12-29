@@ -316,6 +316,31 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "myghadir-feed/partner1002.php" in changed and "myghadir-feed/index.php" not in changed:
+            if changed != {"myghadir-feed/partner1002.php","tests/myghadir-feed.php","scripts/check-feed-date.php.in","scripts/release-portal-phase-one.py"}:
+                raise RuntimeError("Unexpected feed patch")
+            import hashlib, base64, time
+            from secrets import token_hex
+            from urllib.request import Request
+            subprocess.run(["php","tests/myghadir-feed.php"],cwd=ROOT,check=True)
+            path="myghadir-feed/partner1002.php"
+            nonce=token_hex(32)
+            old=subprocess.check_output(["git","show",before+":"+path])
+            code=(ROOT/"scripts/check-feed-date.php.in").read_text().replace("__EXPIRES__",str(int(time.time())+150)).replace("__NONCE__",nonce)
+            code=code.replace("__OLD__",hashlib.sha256(old).hexdigest()).replace("__READER__",hashlib.sha256((ROOT/"myghadir-feed/read.php").read_bytes()).hexdigest())
+            code=code.replace("__SOURCE__",base64.b64encode((ROOT/path).read_bytes()).decode()).replace("__APPLY__","true" if sys.argv[1]=="apply" else "false")
+            subprocess.run(["php","-l"],input=code.encode(),check=True,capture_output=True)
+            stage="gp-dated-"+uuid4().hex+".php"
+            try:
+                PhaseOneRelease(ftp,site).publish(stage,code.encode())
+                request=Request(site+"/"+stage,data=b"check",headers={"X-Feed-Check":nonce})
+                with urlopen(request,timeout=60) as res:
+                    if res.read()!=b"CREATED_AT_OK":
+                        raise RuntimeError("Creation field check failed")
+            finally:
+                ftp.delete("/"+stage)
+            print("Verified live creation field and dated feed",sys.argv[1])
+            return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "myghadir-feed/index.php" in changed:
             from urllib.error import HTTPError
             from urllib.request import Request
