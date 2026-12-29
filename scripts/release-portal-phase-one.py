@@ -328,6 +328,9 @@ def main() -> None:
                 for name in names:
                     files[name].write_bytes(old[name])
                 subprocess.run(["node", str(ROOT / "scripts/exit-history.cjs"), str(files["app.html"]), str(files["index.php"])], check=True)
+                for name in names:
+                    if b"warehouse_exit_batches" not in files[name].read_bytes():
+                        raise RuntimeError("Missing warehouse batch support")
                 subprocess.run(["php", "-l", str(files["index.php"])], capture_output=True, check=True)
                 if sys.argv[1] == "apply":
                     new = {name: files[name].read_bytes() for name in names}
