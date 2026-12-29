@@ -10,6 +10,10 @@ const exchanges=[{at:today,product:'X',new_serials:['D']}];
 const batch={at:old,items};
 const group={at:old,groups:[{product:'H9 PRO 4G',qty:2}],serials:['A','B']};
 const cases=[
+ [{...base,warehouse_exit_at:old},[[old,3]]],
+ [{...base,warehouse_exit_at:old,exchanges},[[old,3],[today,1]]],
+ [{...base,warehouse_exit_at:today,history},[[old,3]]],
+ [{...base,warehouse_exit_at:today,shipment_batches:[batch]},[[old,3]]],
  [{...base,warehouse_exit_batches:[group],shipment_batches:[{at:today,items:[{product:'H9 PRO 4G',serials:['A']}]}]},[[old,1],[today,1]]],
  [{...base,warehouse_exit_batches:[group],shipment_batches:[{at:old,items:[{product:'H9 PRO 4G',qty:2}]}]},[[old,2]]],
  [{...base,warehouse_exit_batches:[group]},[[old,2]]],
@@ -37,8 +41,8 @@ foreach($cases as [$o,$want]){
  foreach(gp_exit_report_events_v40([],$o) as $e)$got[]=[$e['at'],array_sum(array_column($e['items'],'qty'))];
  if($got!==$want)throw new RuntimeException('Excel mismatch');
 }
-echo '14 Excel checks passed';
+echo '18 Excel checks passed';
 `;
 if(process.argv[3])fs.writeFileSync(process.argv[3],test);
 else require('node:child_process').execFileSync('php',[],{input:test,stdio:['pipe','inherit','inherit']});
-console.log('14 browser checks passed');
+console.log('18 browser checks passed');

@@ -29,6 +29,10 @@ function browser(o){
  }
  if(!batches.length){
    const m=exitMeta(o);
+   if(!m.at && o.warehouse_exit_at){
+     m.at=o.warehouse_exit_at;
+     m.by=o.warehouse_exit_by||'';
+   }
    const items=o.exit_items?.length?o.exit_items:o.items;
    if(m.at&&Array.isArray(items))batches.push({...m,items,tracking_code:o.tracking_code});
  }
@@ -63,6 +67,9 @@ const php=`function gp_exit_report_events_v40(array $s,array $o): array {
             if(!empty($h['at']) && (strpos($action,'به «ارسال شد»')!==false || preg_match('/^[0-9۰-۹]+ دستگاه از انبار خارج شد$/u',$action))){
                 $at=$h['at'];$by=$h['by']??'';break;
             }
+        }
+        if($at===''&&!empty($o['warehouse_exit_at'])){
+            $at=$o['warehouse_exit_at'];$by=$o['warehouse_exit_by']??'';
         }
         if($at!==''){
             $items=$o['exit_items']??[];
