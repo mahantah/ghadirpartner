@@ -348,8 +348,27 @@ def main() -> None:
         }
         $stmt->closeCursor();
     }
+    $tables=$pdo->query("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name REGEXP '^ghadir_[a-z0-9_]*(movement|ledger|warehouse|inventory)[a-z0-9_]*$'")->fetchAll(PDO::FETCH_GROUP|PDO::FETCH_COLUMN);
+    foreach($tables as $table=>$cols){
+        if(!preg_match('/^[a-z0-9_]+$/D',$table)||!preg_match('/movement|ledger/',$table)||!empty($s['warehouse_movements']))continue;
+        if(in_array('record_json',$cols,true)){
+            foreach($pdo->query('SELECT record_json FROM '.$table) as $record){
+                $m=json_decode($record[0],true);
+                if(isset($m['product'],$m['type'],$m['created_at']))$s['warehouse_movements'][]=$m;
+            }
+        }elseif(!array_diff(['created_at','type','product','qty'],$cols)){
+            $fields=array_intersect(['created_at','type','product','qty','order_id','from_warehouse_id','to_warehouse_id','serials_json'],$cols);
+            foreach($pdo->query('SELECT '.implode(',',$fields).' FROM '.$table) as $m){
+                $m['serials']=json_decode($m['serials_json']??'[]',true)?:[];
+                $s['warehouse_movements'][]=$m;
+            }
+        }
+    }
     $pdo->exec('ROLLBACK');
-    echo json_encode(exit_aggregate($s),JSON_THROW_ON_ERROR);
+    $result=exit_aggregate($s);
+    $result['sources']=array_keys($tables);
+    foreach($tables as $table=>$cols)if(preg_match('/movement|ledger/',$table))$result['columns'][$table]=$cols;
+    echo json_encode($result,JSON_THROW_ON_ERROR);
 } catch(Throwable $e){http_response_code(500);exit;}
 """ + fixture.read_text()[5:]
                 subprocess.run(["php","-l"], input=code.encode(), check=True, capture_output=True)

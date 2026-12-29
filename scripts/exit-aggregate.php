@@ -21,6 +21,12 @@ function exit_aggregate(array $s): array {
         $orders[$oid]=true;
         $events=gp_exit_report_events_v40($s,$o);
         if(!$events){
+            foreach($o['items']??[] as $item){
+                if(!preg_match('/H[ -]*9[ -]*PRO/i',$item['product']??''))continue;
+                foreach(['created_at','updated_at','warehouse_exit_at','shipped_at','delivered_at'] as $key){
+                    if(!empty($o[$key]))$add($item['product'],$o[$key],'no_report_'.$key,(int)($item['qty']??0),$oid,[]);
+                }
+            }
             foreach($o['history']??[] as $h){
                 if(strpos($h['action']??'','ارسال شد')===false)continue;
                 foreach($o['items']??[] as $item)$add($item['product']??'',$h['at']??'','history_only',(int)($item['qty']??0),$oid,[]);
