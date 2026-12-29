@@ -316,6 +316,47 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/inventory-1002.php" in changed:
+            if changed - {"scripts/inventory-1002.php","tests/inventory-1002.php","scripts/release-portal-phase-one.py"}:
+                raise RuntimeError("Unexpected inventory connector release")
+            from urllib.error import HTTPError
+            from urllib.request import Request
+            target="inventory-1002.php"
+            source=(ROOT / "scripts" / target).read_bytes()
+            subprocess.run(["php","-l"],input=source,check=True,capture_output=True)
+            subprocess.run(["php",str(ROOT / "tests" / target)],check=True)
+            release=PhaseOneRelease(ftp,site)
+            try:
+                current=release.read(target)
+            except error_perm as exc:
+                if not str(exc).startswith("550"):
+                    raise
+                current=None
+            if current is not None and current!=source:
+                previous=subprocess.run(["git","show",before+":scripts/"+target],capture_output=True)
+                if previous.returncode or previous.stdout!=current:
+                    raise RuntimeError("Existing connector differs from approved source")
+            if sys.argv[1]=="apply":
+                release.publish(target,source)
+                try:
+                    if release.read(target)!=source:
+                        raise RuntimeError("Connector verification failed")
+                    for method,expected in [("HEAD",401),("POST",405)]:
+                        try:
+                            with urlopen(Request(site+"/"+target,method=method),timeout=15):
+                                raise RuntimeError("Unexpected access")
+                        except HTTPError as exc:
+                            if exc.code!=expected:
+                                raise
+                except Exception:
+                    if release.read(target)==source:
+                        if current is None:
+                            ftp.delete("/"+target)
+                        else:
+                            release.publish(target,current)
+                    raise
+                print("Verified read-only connector access controls")
+            return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/my-payment.php" in changed:
             names = ["lib/my-pay-client.php","lib/my-pay.php","scripts/my-payment.php"]
             if changed != set(names + ["scripts/release-portal-phase-one.py","tests/my-pay.php"]):
