@@ -14,13 +14,24 @@ function exit_aggregate(array $s): array {
             $serials[$k]=($serials[$k]??0)+($kind==='sale'?1:-1);
         }
     };
+    $out['movement_count']=count($s['warehouse_movements']??[]);
+    $out['stock_count']=count($s['inventory']??[]);
     foreach($s['orders']??[] as $o){
         $oid=(int)($o['id']??0);
         $orders[$oid]=true;
-        foreach(gp_exit_report_events_v40($s,$o) as $e)foreach($e['items'] as $i)
+        $events=gp_exit_report_events_v40($s,$o);
+        if(!$events){
+            foreach($o['history']??[] as $h){
+                if(strpos($h['action']??'','ارسال شد')===false)continue;
+                foreach($o['items']??[] as $item)$add($item['product']??'',$h['at']??'','history_only',(int)($item['qty']??0),$oid,[]);
+                break;
+            }
+        }
+        foreach($events as $e)foreach($e['items'] as $i)
             $add($i['product'],$e['at'],'report',$i['qty'],$oid,$i['serials']??[]);
     }
     foreach($s['warehouse_movements']??[] as $m){
+        $out['years'][substr(preg_replace('/[^0-9-]/','',(string)($m['created_at']??'')),0,4)]=1;
         $oid=(int)($m['order_id']??0);
         $from=(int)($m['from_warehouse_id']??0);
         $to=(int)($m['to_warehouse_id']??0);

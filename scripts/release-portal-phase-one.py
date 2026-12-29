@@ -317,7 +317,7 @@ def main() -> None:
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/exit-aggregate.php" in changed:
-            if changed != {"scripts/exit-aggregate.php", "tests/exit-aggregate.php", "tests/exit-aggregate.cjs", "scripts/release-portal-phase-one.py"}:
+            if changed != {"scripts/exit-aggregate.php", "scripts/release-portal-phase-one.py"}:
                 raise RuntimeError("Unexpected audit files")
             from urllib.request import Request
             from secrets import token_hex
@@ -336,6 +336,18 @@ def main() -> None:
                 prefix = prefix.replace("__TOKEN__", token).replace("try {", "if(time() > " + str(int(time.time())+240) + ")exit;\ntry {")
                 code = prefix + """
     unset($row);
+    foreach(['inventory'=>'ghadir_inventory_serials','warehouse_movements'=>'ghadir_warehouse_movements'] as $key=>$table){
+        if(!empty($s[$key]))continue;
+        $check=$pdo->prepare("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name='record_json'");
+        $check->execute([$table]);
+        if(!$check->fetchColumn())continue;
+        $stmt=$pdo->query('SELECT record_json FROM '.$table);
+        while(($raw=$stmt->fetchColumn())!==false){
+            $entry=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+            $s[$key][]=$key==='inventory'?array_intersect_key($entry,array_flip(['product','warehouse_exited_at'])):$entry;
+        }
+        $stmt->closeCursor();
+    }
     $pdo->exec('ROLLBACK');
     echo json_encode(exit_aggregate($s),JSON_THROW_ON_ERROR);
 } catch(Throwable $e){http_response_code(500);exit;}
