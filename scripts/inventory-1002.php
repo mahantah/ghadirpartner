@@ -61,13 +61,13 @@ function gp1002_auth(string $raw):bool {
     return preg_match('/^Bearer ([a-f0-9]{64})$/iD',$raw,$m)===1
         && hash_equals('823a337e871b85c3699db4f53bbeec9d6cc3b8c51a1b3592e2b3f07323b7c7bc',hash('sha256',$m[1]));
 }
-function gp1002_snapshot(PDO $db):array {
+function gp1002_snapshot(PDO $db,string &$stage):array {
     $db->exec('START TRANSACTION READ ONLY');
     try {
         $state=[];
         foreach(['customers','products','orders'] as $name){
-            $q=$db->prepare('SELECT JSON_EXTRACT(state_json, ?) FROM ghadir_state WHERE id=1');
-            $q->execute(['$.'.$name]);
+            $stage=$name;
+            $q=$db->query("SELECT JSON_EXTRACT(state_json, '$.".$name."') FROM ghadir_state WHERE id=1");
             $rows=json_decode((string)$q->fetchColumn(),true,512,JSON_THROW_ON_ERROR|JSON_BIGINT_AS_STRING);
             $q->closeCursor();
             if(!is_array($rows))throw new RuntimeException();
@@ -79,6 +79,7 @@ function gp1002_snapshot(PDO $db):array {
             $state[$name]=$rows;
         }
     }finally{$db->exec('ROLLBACK');}
+    $stage='projection';
     return gp1002_project($state);
 }
 function gp1002_error(int $status,string $code):void{
@@ -100,12 +101,16 @@ if(!gp1002_auth($bearer)){
     header('WWW-Authenticate: Bearer');gp1002_error(401,'unauthorized');
 }
 if(($_SERVER['QUERY_STRING']??'')!==''||!empty($_SERVER['CONTENT_LENGTH']))gp1002_error(400,'no_parameters');
-function fail(...$unused){throw new RuntimeException();}
+$stage='connection';
 try{
-    require_once __DIR__.'/lib/storage.php';
-    $snapshot=gp1002_snapshot(ghadir_mysql_pdo());
+    $cfg=require __DIR__.'/config.php';
+    $m=$cfg['mysql'];
+    $db=new PDO('mysql:host='.($m['host']??'localhost').';port='.($m['port']??3306).';dbname='.$m['database'].';charset=utf8mb4',$m['username'],$m['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+    unset($cfg,$m);
+    $snapshot=gp1002_snapshot($db,$stage);
+    $stage='encode';
     $json=json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
     header('X-Inventory-Contract: partner-1002-v1');
     if($_SERVER['REQUEST_METHOD']==='GET')echo $json;
-}catch(DomainException $e){gp1002_error(409,'contract_conflict');}
-catch(Throwable $e){gp1002_error(503,'inventory_unavailable');}
+}catch(DomainException $e){header('X-Inventory-Step: '.$stage);gp1002_error(409,'contract_conflict');}
+catch(Throwable $e){header('X-Inventory-Step: '.$stage);gp1002_error(503,'inventory_unavailable');}
