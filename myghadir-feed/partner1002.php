@@ -1,6 +1,16 @@
 <?php
 declare(strict_types=1);
 if(!defined('GP_FEED'))exit;
+function gp1002_created($value):?string {
+    if(!is_string($value)||!preg_match('/^20[0-9]{2}-[0-9]{2}-[0-9]{2}(?:[T ](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:[.][0-9]{1,6})?)?(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?)?$/D',$value))return null;
+    $zone=new DateTimeZone('Asia/Tehran');
+    try{$stamp=new DateTimeImmutable($value,$zone);}catch(Throwable $e){return null;}
+    $errors=DateTimeImmutable::getLastErrors();
+    if($errors&&($errors['warning_count']||$errors['error_count']))return null;
+    $local=$stamp->setTimezone($zone);
+    if($local->format('Y-m-d')<'2026-12-29')return null;
+    return $local->format($local->format('u')==='000000'?DATE_ATOM:'Y-m-d\\TH:i:s.uP');
+}
 function gp1002_id($id): string {
     if ((!is_string($id) && !is_int($id)) || !preg_match('/^[1-9][0-9]*$/D',(string)$id)) throw new DomainException();
     return (string)$id;
@@ -36,6 +46,8 @@ function gp1002_project(array $s): array {
     foreach($s['orders'] as $o){
         $fk=$o['customer_id']??null;
         if ((!is_int($fk)&&!is_string($fk))||(string)$fk!==$id||!empty($o['deleted']))continue;
+        $created=gp1002_created($o['created_at']??null);
+        if($created===null)continue;
         if(!in_array($o['status']??null,['ارسال شد','تحویل شد'],true)||($o['approval_status']??'')==='رد شده')continue;
         if(($o['return_status']??'')==='مرجوع کامل' && empty($o['exchanges']))continue;
         if(($o['return_status']??'')==='مرجوع جزئی'&&empty($o['returns']))throw new DomainException();
@@ -60,7 +72,7 @@ function gp1002_project(array $s): array {
             $items[]=['product'=>$name,'qty'=>$qty,'unit_price'=>$unit+0,'serials'=>array_values($serials)];
         }
         if($items&&(!is_scalar($o['number']??null)||trim((string)$o['number'])===''))throw new DomainException();
-        if($items)$orders[]=['id'=>gp1002_id($o['id']),'number'=>(string)($o['number']??''),'status'=>$o['status'],'items'=>$items];
+        if($items)$orders[]=['id'=>gp1002_id($o['id']),'number'=>(string)($o['number']??''),'status'=>$o['status'],'items'=>$items,'created_at'=>$created];
     }
     return ['products'=>$products,'customer'=>['id'=>$id,'code'=>'1002'],'orders'=>$orders];
 }
