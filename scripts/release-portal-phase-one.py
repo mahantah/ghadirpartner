@@ -316,8 +316,8 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
-        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/exit-aggregate.php" in changed:
-            if changed != {"scripts/exit-aggregate.php", "scripts/release-portal-phase-one.py"}:
+        if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/exit-history.cjs" in changed:
+            if changed != {"tests/exit-aggregate.php", "scripts/exit-aggregate.php", "scripts/exit-history.cjs", "tests/exit-history.cjs", "scripts/release-portal-phase-one.py"}:
                 raise RuntimeError("Unexpected audit files")
             from urllib.request import Request
             from secrets import token_hex
@@ -328,8 +328,6 @@ def main() -> None:
                 test = Path(work) / "test.php"
                 test.write_bytes((ROOT / "tests/exit-aggregate.php").read_bytes())
                 subprocess.run(["php", str(test)], check=True)
-                if sys.argv[1] != "apply":
-                    return
                 prefix = (ROOT / "scripts/diagnose-warehouse-readonly.php").read_text().split("    $summary=[];")[0]
                 prefix = prefix.replace("    $row=$pdo", "    $pdo->exec('START TRANSACTION READ ONLY');\n    $row=$pdo")
                 token = token_hex(32)
@@ -399,9 +397,10 @@ YoEdK3ek/UX4E8lFl2yg4JK/l+bcHpCKbPYM2TGpnOZ5AgMBAAE=
                     encrypted=subprocess.check_output(["openssl","pkeyutl","-encrypt","-pubin","-inkey",str(pub),"-pkeyopt","rsa_padding_mode:oaep","-pkeyopt","rsa_oaep_md:sha256"],input=data[offset:offset+300])
                     print("EXIT_TOTALS_"+base64.b64encode(encrypted).decode())
                 print("Exit audit complete and temporary endpoint removed")
-            return
+                if not summary.get("movement_count") or not summary.get("totals",{}).get("sale") or summary.get("missing") or summary.get("excess") or summary.get("serial_mismatches"):
+                    raise RuntimeError("Dated exits do not reconcile")
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "scripts/exit-history.cjs" in changed and changed <= {
-            "scripts/exit-history.cjs", "tests/exit-history.cjs", "scripts/release-portal-phase-one.py",
+            "tests/exit-aggregate.php", "scripts/exit-aggregate.php", "scripts/exit-history.cjs", "tests/exit-history.cjs", "scripts/release-portal-phase-one.py",
         }:
             subprocess.run(["node", "tests/exit-history.cjs"], cwd=ROOT, check=True)
             release = PhaseOneRelease(ftp, site)

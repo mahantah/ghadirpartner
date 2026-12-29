@@ -1,5 +1,6 @@
 <?php
 function exit_aggregate(array $s): array {
+    $s['gp_sales_by_order']=gp_sales_index($s['warehouse_movements']??[]);
     $buckets=[]; $serials=[]; $orders=[]; $out=[];
     $add=static function($product,$at,$kind,$n,$oid,$sns)use(&$buckets,&$serials,&$out){
         $day=substr((string)$at,0,10);
@@ -54,6 +55,17 @@ function exit_aggregate(array $s): array {
         $out['missing']=($out['missing']??0)+max(0,$delta);
         $out['excess']=($out['excess']??0)+max(0,-$delta);
     }
+    $undated=[];$byOrder=[];
+    foreach($serials as $key=>$value){
+        if(!$value)continue;
+        [$day,$model,$oid,$sn]=explode('|',$key,4);
+        $undated[$oid.'|'.$sn]=($undated[$oid.'|'.$sn]??0)+$value;
+        $byOrder[$oid]=($byOrder[$oid]??0)+$value;
+        $kind=$value>0?'missing':'excess';
+        $out['delta'][$day][$kind]=($out['delta'][$day][$kind]??0)+abs($value);
+    }
+    $out['undated']=count(array_filter($undated));
+    $out['order_net']=count(array_filter($byOrder));
     $out['serial_mismatches']=count(array_filter($serials));
     return $out;
 }
