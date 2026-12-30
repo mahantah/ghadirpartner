@@ -1,0 +1,35 @@
+<?php
+declare(strict_types=1);
+/** Return only collection shape and aggregate health; never export records. */
+ini_set('display_errors','0');
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+if (time()>__EXPIRES__ || ($_SERVER['REQUEST_METHOD']??'')!=='POST' || !hash_equals('__TOKEN__',(string)($_SERVER['HTTP_X_GP_RECONCILE_TOKEN']??''))) {http_response_code(403);exit('{"ok":false}');}
+try {
+    $cfg=require __DIR__.'/config.php';$m=$cfg['mysql'];
+    $pdo=new PDO('mysql:host='.($m['host']??'localhost').';port='.($m['port']??3306).';dbname='.$m['database'].';charset=utf8mb4',$m['username'],$m['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec('START TRANSACTION READ ONLY');
+    $flags=[];
+    foreach(['cartons','serials','movements'] as $table){
+        $q=$pdo->query("SELECT record_json FROM ghadir_inventory_".$table);
+        $seen=$named=$linked=$alt=$last=false;
+        $date='';
+        while (($raw=$q->fetchColumn())!==false){
+            $a=json_decode($raw,true);
+            if($table==='movements' && (int)($a['to_warehouse_id']??0)!==1)continue;
+            if(stripos(str_replace([' ','-'],'',$a['product']??''),'D600')===false)continue;
+            $seen=true;
+            $has=trim((string)($a['supplier']??''))!=='';
+            $named=$named||$has;
+            $linked=$linked||!empty($a['carton_id']);
+            $alt=$alt||!empty($a['supplier_name'])||!empty($a['supplier_id']);
+            if(($a['created_at']??'')>=$date){$date=$a['created_at']??'';$last=$has;}
+        }
+        $flags[$table]=[$seen,$named,$linked,$alt,$last];
+    }
+    $pdo->rollBack();
+    $route=file_get_contents(__DIR__.'/lib/warehouse-operations-route.php');
+    $flags['route']=[strpos($route,'GpIntakeReport')!==false,strpos($route,"['cartons']")!==false,strpos($route,"['inventory']")!==false];
+    $flags['report']=hash_file('sha256',__DIR__.'/lib/warehouse-intake-report.php')==='__REPORT__';
+    echo json_encode($flags);
+}catch(Throwable $e){http_response_code(500);}

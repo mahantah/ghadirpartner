@@ -316,6 +316,27 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if "scripts/receipt-audit.php.in" in changed:
+            if changed - {"scripts/release-portal-phase-one.py","scripts/receipt-audit.php.in","lib/warehouse-intake-report.php","tests/warehouse-intake.php"}:
+                raise RuntimeError("Unexpected receipt patch")
+            import hashlib, time
+            from secrets import token_hex
+            from urllib.request import Request
+            nonce=token_hex(32)
+            path="lib/warehouse-intake-report.php"
+            old=subprocess.check_output(["git","show",before+":"+path])
+            code=(ROOT/"scripts/receipt-audit.php.in").read_text().replace("__EXPIRES__",str(int(time.time())+150)).replace("__TOKEN__",nonce).replace("__REPORT__",hashlib.sha256(old).hexdigest())
+            subprocess.run(["php","-l"],input=code.encode(),check=True,capture_output=True)
+            stage="gp-receipt-"+uuid4().hex+".php"
+            try:
+                PhaseOneRelease(ftp,site).publish(stage,code.encode())
+                request=Request(site+"/"+stage,data=b"check",headers={"X-Gp-Reconcile-Token":nonce})
+                with urlopen(request,timeout=60) as res:
+                    flags=json.load(res)
+                    print("RECEIPT_FLAGS",flags)
+            finally:
+                ftp.delete("/"+stage)
+            return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "myghadir-feed/partner1002.php" in changed and "myghadir-feed/index.php" not in changed:
             if changed != {"myghadir-feed/partner1002.php","tests/myghadir-feed.php","scripts/check-feed-date.php.in","scripts/release-portal-phase-one.py"}:
                 raise RuntimeError("Unexpected feed patch")
