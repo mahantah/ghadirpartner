@@ -37,7 +37,7 @@ try {
         }
         $flags[$table]=[$normalized,$seen,$named,$linked,$alt,$last];
     }
-    $pdo->rollBack();
+    $pdo->exec('ROLLBACK');
     $route=file_get_contents(__DIR__.'/lib/warehouse-operations-route.php');
     $flags['route']=[strpos($route,'GpIntakeReport')!==false,strpos($route,"['cartons']")!==false,strpos($route,"['inventory']")!==false];
     $flags['report']=hash_file('sha256',__DIR__.'/lib/warehouse-intake-report.php')==='__REPORT__';
