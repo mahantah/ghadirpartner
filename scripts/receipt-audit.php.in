@@ -11,7 +11,7 @@ try {
     $pdo->exec('START TRANSACTION READ ONLY');
     $flags=[];
     foreach(['cartons','serials','movements'] as $table){
-        $source=$table==="movements"?"ghadir_warehouse_movements":"ghadir_inventory_".$table;
+        $source=$table==="movements"?"ghadir_inventory_movements":"ghadir_inventory_".$table;
         $check=$pdo->prepare("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name='record_json'");
         $check->execute([$source]);
         $normalized=(bool)$check->fetchColumn();
@@ -22,11 +22,13 @@ try {
             $key=['movements'=>'warehouse_movements','serials'=>'inventory','cartons'=>'cartons'][$table];
             $legacy=json_decode($pdo->query("SELECT JSON_EXTRACT(state_json,'$.".$key."') FROM ghadir_state WHERE id=1")->fetchColumn()?:'[]',true)?:[];
         }
-        $seen=$named=$linked=$alt=$last=false;
+        $any=$field=$seen=$named=$linked=$alt=$last=false;
         $date='';
         foreach(($normalized?$q:$legacy) as $raw){
             $a=$normalized?json_decode($raw[0],true):$raw;
             if($table==='movements' && (int)($a['to_warehouse_id']??0)!==1)continue;
+            $any=$any||!empty($a['supplier']);
+            $field=$field||isset($a['supplier']);
             if(stripos(str_replace([' ','-'],'',$a['product']??''),'D600')===false)continue;
             $seen=true;
             $has=trim((string)($a['supplier']??''))!=='';
@@ -35,7 +37,7 @@ try {
             $alt=$alt||!empty($a['supplier_name'])||!empty($a['supplier_id']);
             if(($a['created_at']??'')>=$date){$date=$a['created_at']??'';$last=$has;}
         }
-        $flags[$table]=[$normalized,$seen,$named,$linked,$alt,$last];
+        $flags[$table]=[$normalized,$seen,$named,$linked,$alt,$last,$any,$field];
     }
     $pdo->exec('ROLLBACK');
     $route=file_get_contents(__DIR__.'/lib/warehouse-operations-route.php');
@@ -43,5 +45,9 @@ try {
     $flags['report']=hash_file('sha256',__DIR__.'/lib/warehouse-intake-report.php')==='__REPORT__';
     $index=file_get_contents(__DIR__.'/index.php');
     $flags['write']=[substr_count($index,"'supplier'=>\$supplier")>=2,strpos($index,"\$x['supplier']")!==false];
+    $start=strpos($index,"if(\$p==='/api/warehouse/import'||");
+    $end=strpos($index,"if(\$p==='/api/warehouse/carton/delete')",$start);
+    $block=substr($index,$start,$end-$start);
+    $flags['import']=[(bool)$start,(bool)$end,substr_count($block,'supplier'),strpos($block,"\$_POST['supplier']")!==false,strpos($block,'$x=$_POST')!==false,strpos($block,"\$_POST['color']")!==false,strpos($block,'$x=input()')!==false,strpos($block,'$x=[')!==false,strpos($block,'$supplier=trim')!==false];
     echo json_encode($flags);
 }catch(Throwable $e){echo json_encode(['line'=>$e->getLine(),'state'=>(int)$e->getCode()]);}
