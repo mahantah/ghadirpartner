@@ -53,14 +53,12 @@ try {
     $route=file_get_contents(__DIR__.'/lib/warehouse-operations-route.php');
     $flags['route']=[strpos($route,'GpIntakeReport')!==false,strpos($route,"['cartons']")!==false,strpos($route,"['inventory']")!==false];
     $flags['report']=hash_file('sha256',__DIR__.'/lib/warehouse-intake-report.php')==='__REPORT__';
-    $index=file_get_contents(__DIR__.'/index.php');
-    $start=strpos($index,"if(\$p==='/api/warehouse/import'||");
-    $end=strpos($index,"if(\$p==='/api/warehouse/carton/delete')",$start);
-    $block=substr($index,$start,$end-$start);
-    foreach(["ghadir_warehouse_record(","['inventory']","['cartons']","['warehouse_movements']","'supplier'=>\$supplier","return ","db(true","/api/warehouse/carton/supplier","\$x=input()","\$x=\$_POST","'supplier'=>","'carton_id'=>\$id","'product'=>\$prod","'serials'=>","['supplier']","\$supplier=trim((string)(\$x['supplier']??''));","['inventory'][]=","['cartons'][]="] as $k=>$expr){
-        $offset=0;
-        while(($pos=strpos($block,$expr,$offset))!==false){$flags['pos'][$k][]=$pos;$offset=$pos+1;}
+    foreach(glob(__DIR__.'/lib/*.php') as $path){
+        $file=basename($path);
+        if(!preg_match('/^[a-z0-9_-]+\.php$/D',$file)||preg_match('/secret|config|password|token/',$file))continue;
+        $src=file_get_contents($path);
+        if(strpos($src,'/api/warehouse/import')===false&&strpos($src,'ghadir_inventory_cartons')===false&&strpos($src,"'carton_code'=>")===false)continue;
+        $flags[$file]=array_map(static fn($v)=>substr_count($src,$v),['/api/warehouse/import','ghadir_inventory_cartons','supplier',"'carton_code'=>","'capacity'=>","'color'=>","'carton_id'=>","'color' =>","'carton_id' =>","'capacity' =>"]);
     }
-    $flags['routes']=substr_count($index,'/api/warehouse/import');
     echo json_encode($flags);
 }catch(Throwable $e){echo json_encode(['line'=>$e->getLine()]);}
