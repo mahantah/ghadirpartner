@@ -11,7 +11,7 @@ try {
     $pdo->exec('START TRANSACTION READ ONLY');
     $flags=[];
     foreach(['cartons','serials','movements'] as $table){
-        $q=$pdo->query("SELECT record_json FROM ghadir_inventory_".$table);
+        $q=$pdo->query("SELECT record_json FROM ".($table==="movements"?"ghadir_warehouse_movements":"ghadir_inventory_".$table));
         $seen=$named=$linked=$alt=$last=false;
         $date='';
         while (($raw=$q->fetchColumn())!==false){
@@ -32,4 +32,4 @@ try {
     $flags['route']=[strpos($route,'GpIntakeReport')!==false,strpos($route,"['cartons']")!==false,strpos($route,"['inventory']")!==false];
     $flags['report']=hash_file('sha256',__DIR__.'/lib/warehouse-intake-report.php')==='__REPORT__';
     echo json_encode($flags);
-}catch(Throwable $e){http_response_code(500);}
+}catch(Throwable $e){echo json_encode(['line'=>$e->getLine(),'state'=>(int)$e->getCode()]);}
