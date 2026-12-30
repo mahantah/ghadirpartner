@@ -49,5 +49,11 @@ try {
     $end=strpos($index,"if(\$p==='/api/warehouse/carton/delete')",$start);
     $block=substr($index,$start,$end-$start);
     $flags['import']=[(bool)$start,(bool)$end,substr_count($block,'supplier'),strpos($block,"\$_POST['supplier']")!==false,strpos($block,'$x=$_POST')!==false,strpos($block,"\$_POST['color']")!==false,strpos($block,'$x=input()')!==false,strpos($block,'$x=[')!==false,strpos($block,'$supplier=trim')!==false];
+    preg_match_all('/use\s*\(([^)]*)\)/',$block,$captures);
+    foreach($captures[1] as $vars)$flags['scope'][]=[strpos($vars,'$x')!==false,strpos($vars,'$supplier')!==false];
+    foreach(["\$supplier=","\$x['supplier']","'supplier'=>\$supplier","function(","use(","db(true","'supplier'=>","\$supplier,","\$supplier)","\$supplier??","\$supplier =","\$x=\$_POST"] as $k=>$expr){
+        $offset=0;
+        while(($pos=strpos($block,$expr,$offset))!==false){$flags['pos'][$k][]=$pos;$offset=$pos+1;}
+    }
     echo json_encode($flags);
 }catch(Throwable $e){echo json_encode(['line'=>$e->getLine(),'state'=>(int)$e->getCode()]);}
