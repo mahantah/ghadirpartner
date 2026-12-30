@@ -14,12 +14,23 @@ final class GpIntakeReport {
         $serialDetails = [];
         $suppliers = [];
         $cartonSuppliers = [];
-        foreach ($cartons as $carton) $cartonSuppliers[(int)($carton['id'] ?? 0)] = trim((string)($carton['supplier'] ?? ''));
+        $byBoxSerial = [];
+        $key = static fn($product,$serial) => $fold($product)."\0".$fold($serial);
+        foreach ($cartons as $carton) {
+            $name = trim((string)($carton['supplier'] ?? ''));
+            if ($name === '') continue;
+            $id = (int)($carton['id'] ?? 0);
+            if ($id > 0) $cartonSuppliers[$id] = $name;
+            foreach ($carton['serials'] ?? [] as $sn) {
+                if (!is_scalar($sn) || trim((string)$sn)==='') continue;
+                $byBoxSerial[$key($carton['product'] ?? '',$sn)][$name] = true;
+            }
+        }
         $serialSuppliers = [];
         foreach ($inventory as $row) {
             $supplier = trim((string)($row['supplier'] ?? ''));
             if ($supplier === '') $supplier = $cartonSuppliers[(int)($row['carton_id'] ?? 0)] ?? '';
-            if ($supplier !== '') $serialSuppliers[(string)($row['product'] ?? '')."\0".strtoupper((string)($row['serial'] ?? ''))][$supplier] = true;
+            if ($supplier !== '') $serialSuppliers[$key($row['product'] ?? '',$row['serial'] ?? '')][$supplier] = true;
         }
         foreach ($movements as $movement) {
             if ((int)($movement['to_warehouse_id'] ?? 0) !== self::WHOLESALE
@@ -33,7 +44,9 @@ final class GpIntakeReport {
             if ($recorded !== '') $suppliers[$date][$product][$recorded] = true;
             $details = [];
             foreach ($movement['serials'] ?? [] as $serial) {
-                $names = $recorded !== '' ? [$recorded] : array_keys($serialSuppliers[$product."\0".strtoupper((string)$serial)] ?? []);
+                $serialKey = $key($product,$serial);
+                $candidates = $serialSuppliers[$serialKey] ?? $byBoxSerial[$serialKey] ?? [];
+                $names = $recorded !== '' ? [$recorded] : (count($candidates)===1 ? array_keys($candidates) : []);
                 sort($names, SORT_STRING);
                 if ($needle !== '' && strpos($fold($serial.' '.implode(' ', $names)),$needle)!==false) $matches[$date][$product]=true;
                 foreach ($names as $name) $suppliers[$date][$product][$name] = true;

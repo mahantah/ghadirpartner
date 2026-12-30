@@ -316,26 +316,63 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
-        if "scripts/receipt-audit.php.in" in changed:
-            if changed - {"scripts/release-portal-phase-one.py","scripts/receipt-audit.php.in","lib/warehouse-intake-report.php","tests/warehouse-intake.php"}:
+        if re.fullmatch(r"[a-f0-9]{40}",before) and "lib/warehouse-intake-report.php" in changed:
+            if changed != {"scripts/release-portal-phase-one.py","lib/warehouse-intake-report.php","tests/warehouse-intake.php"}:
                 raise RuntimeError("Unexpected receipt patch")
-            import hashlib, time
-            from secrets import token_hex
-            from urllib.request import Request
-            nonce=token_hex(32)
             path="lib/warehouse-intake-report.php"
             old=subprocess.check_output(["git","show",before+":"+path])
-            code=(ROOT/"scripts/receipt-audit.php.in").read_text().replace("__EXPIRES__",str(int(time.time())+150)).replace("__TOKEN__",nonce).replace("__REPORT__",hashlib.sha256(old).hexdigest())
-            subprocess.run(["php","-l"],input=code.encode(),check=True,capture_output=True)
-            stage="gp-receipt-"+uuid4().hex+".php"
-            try:
-                PhaseOneRelease(ftp,site).publish(stage,code.encode())
-                request=Request(site+"/"+stage,data=b"check",headers={"X-Gp-Reconcile-Token":nonce})
-                with urlopen(request,timeout=60) as res:
-                    flags=json.load(res)
-                    print("RECEIPT_FLAGS",flags)
-            finally:
-                ftp.delete("/"+stage)
+            with TemporaryDirectory() as temp:
+                root=Path(temp)
+                (root/"fixture-only").touch()
+                (root/"storage").mkdir()
+                for item in (path,"lib/warehouse-intake.php","tests/warehouse-intake.php"):
+                    target=root/item
+                    target.parent.mkdir(exist_ok=True)
+                    target.write_bytes((ROOT/item).read_bytes())
+                subprocess.run(["php","tests/warehouse-intake.php"],cwd=root,check=True)
+            client=PhaseOneRelease(ftp,site)
+            if client.read(path)!=old:
+                raise RuntimeError("Receipt source changed")
+            originals={path:old}
+            updates={path:(ROOT/path).read_bytes()}
+            writer="lib/warehouse-v53438.php"
+            source=originals[writer]=client.read(writer)
+            # Both manual and file imports build the same carton and serial records.
+            value=b"'supplier'=>trim((string)($x['supplier']??'')),"
+            anchors=[b"'color'=>$x['color']??'','capacity'=>$cap,",
+                     b"'carton_id'=>$id,'carton_code'=>$code,'shelf_level'=>"]
+            if source.count(b"$x=$_POST;$x['serials']=[];")!=1 or b"'/api/warehouse/import')$x=input();" not in source:
+                raise RuntimeError("Unknown upload mapping")
+            for anchor in anchors:
+                if source.count(anchor)!=1 or value+anchor in source:
+                    raise RuntimeError("Unexpected warehouse writer")
+                source=source.replace(anchor,value+anchor)
+            updates[writer]=source
+            # Exercise the actual inserted PHP array expression with synthetic inputs.
+            check=b"""$cap=3;$id=2;$code='C';
+            foreach([json_decode('{"supplier":" Demo "}',true),['supplier'=>' Demo ','serials'=>[]]] as $x){
+                $box=["""+value+anchors[0]+b"""];
+                $serial=["""+value+anchors[1]+b"""1];
+                if($box['supplier']!=='Demo'||$serial['supplier']!=='Demo'||$serial['carton_id']!==2||$box['capacity']!==3)exit(1);
+            }"""
+            subprocess.run(["php","-r",check.decode()],check=True)
+            for name,data in updates.items():
+                subprocess.run(["php","-l"],input=data,capture_output=True,check=True)
+            if sys.argv[1]=="apply":
+                written=[]
+                try:
+                    for name,data in updates.items():
+                        if client.read(name)!=originals[name]:
+                            raise RuntimeError("Source changed during release")
+                        client.publish(name,data)
+                        written.append(name)
+                        if client.read(name)!=data:
+                            raise RuntimeError("Receipt verification failed")
+                except Exception:
+                    for name in reversed(written):
+                        client.publish(name,originals[name])
+                    raise
+            print("RECEIPT_FLAGS verified",sys.argv[1])
             return
         if before and re.fullmatch(r"[a-f0-9]{40}", before) and "myghadir-feed/partner1002.php" in changed and "myghadir-feed/index.php" not in changed:
             if changed != {"myghadir-feed/partner1002.php","tests/myghadir-feed.php","scripts/check-feed-date.php.in","scripts/release-portal-phase-one.py"}:

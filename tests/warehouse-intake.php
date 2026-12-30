@@ -36,3 +36,13 @@ foreach(['شرکت','a-۱۲','x۲',''] as $query){
 }
 check($r->receipts($rows,null,null,$inv,$boxes,'other')['days']===[]);
 check($r->receipts($rows,'2026-01-02','A-12',$inv,$boxes)['serial_details'][0]['suppliers']===['شرکت یک']);
+
+$boxes=[['product'=>'a-۱۲','serials'=>[' x1 '],'supplier'=>'Alpha'],
+        ['product'=>'other','serials'=>['X2'],'supplier'=>'Beta']];
+$detail=$r->receipts($rows,'2026-01-02','A-12',[],$boxes)['serial_details'];
+check($detail[0]['suppliers']===['Alpha'] && $detail[1]['suppliers']===[]);
+check($r->receipts($rows,null,null,[],$boxes,'Alpha')['days'][0]['models'][0]['quantity']===2);
+$boxes[]=['product'=>'A-12','serials'=>['X1'],'supplier'=>'Conflict'];
+check($r->receipts($rows,null,null,[],$boxes)['days'][0]['models'][0]['suppliers']===[]);
+$rows[0]['supplier']='Original';
+check($r->receipts($rows,null,null,$inv,$boxes)['days'][0]['models'][0]['suppliers']===['Original']);
