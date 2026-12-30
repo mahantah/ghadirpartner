@@ -31,6 +31,7 @@ try {
             $field=$field||isset($a['supplier']);
             $model=strtr(strtoupper(str_replace([' ','-'],'',$a['product']??'')),['۶'=>'6','۰'=>'0','٦'=>'6','٠'=>'0']);
             if(strpos($model,'D600')===false)continue;
+            if(array_key_exists('supplier',$a))$flags['key_'.$table]=true;
             $names[$a['product']]=1;
             if($table==='cartons'){
                 foreach($a['serials']??[] as $s) if(is_string($s))$sn[$s]=true;
@@ -52,5 +53,14 @@ try {
     $route=file_get_contents(__DIR__.'/lib/warehouse-operations-route.php');
     $flags['route']=[strpos($route,'GpIntakeReport')!==false,strpos($route,"['cartons']")!==false,strpos($route,"['inventory']")!==false];
     $flags['report']=hash_file('sha256',__DIR__.'/lib/warehouse-intake-report.php')==='__REPORT__';
+    $index=file_get_contents(__DIR__.'/index.php');
+    $start=strpos($index,"if(\$p==='/api/warehouse/import'||");
+    $end=strpos($index,"if(\$p==='/api/warehouse/carton/delete')",$start);
+    $block=substr($index,$start,$end-$start);
+    foreach(["ghadir_warehouse_record(","['inventory']","['cartons']","['warehouse_movements']","'supplier'=>\$supplier","return ","db(true","/api/warehouse/carton/supplier","\$x=input()","\$x=\$_POST","'supplier'=>","'carton_id'=>\$id","'product'=>\$prod","'serials'=>","['supplier']","\$supplier=trim((string)(\$x['supplier']??''));","['inventory'][]=","['cartons'][]="] as $k=>$expr){
+        $offset=0;
+        while(($pos=strpos($block,$expr,$offset))!==false){$flags['pos'][$k][]=$pos;$offset=$pos+1;}
+    }
+    $flags['routes']=substr_count($index,'/api/warehouse/import');
     echo json_encode($flags);
 }catch(Throwable $e){echo json_encode(['line'=>$e->getLine()]);}
