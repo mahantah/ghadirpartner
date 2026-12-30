@@ -9,7 +9,7 @@ try {
     $cfg=require __DIR__.'/config.php';$m=$cfg['mysql'];
     $pdo=new PDO('mysql:host='.($m['host']??'localhost').';port='.($m['port']??3306).';dbname='.$m['database'].';charset=utf8mb4',$m['username'],$m['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
     $pdo->exec('START TRANSACTION READ ONLY');
-    $flags=[];
+    $flags=[];$sn=[];$names=[];
     foreach(['cartons','serials','movements'] as $table){
         $source=$table==="movements"?"ghadir_inventory_movements":"ghadir_inventory_".$table;
         $check=$pdo->prepare("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name='record_json'");
@@ -29,7 +29,16 @@ try {
             if($table==='movements' && (int)($a['to_warehouse_id']??0)!==1)continue;
             $any=$any||!empty($a['supplier']);
             $field=$field||isset($a['supplier']);
-            if(stripos(str_replace([' ','-'],'',$a['product']??''),'D600')===false)continue;
+            $model=strtr(strtoupper(str_replace([' ','-'],'',$a['product']??'')),['۶'=>'6','۰'=>'0','٦'=>'6','٠'=>'0']);
+            if(strpos($model,'D600')===false)continue;
+            $names[$a['product']]=1;
+            if($table==='cartons'){
+                foreach($a['serials']??[] as $s) if(is_string($s))$sn[$s]=true;
+            }
+            if($table==='movements'){
+                foreach($a['serials']??[] as $s) if(isset($sn[$s]))$flags['carton_match']=true;
+            }
+            if(substr($a['created_at']??'',0,10)>='2026-12-29')$flags['recent_'.$table]=true;
             $seen=true;
             $has=trim((string)($a['supplier']??''))!=='';
             $named=$named||$has;
@@ -37,23 +46,11 @@ try {
             $alt=$alt||!empty($a['supplier_name'])||!empty($a['supplier_id']);
             if(($a['created_at']??'')>=$date){$date=$a['created_at']??'';$last=$has;}
         }
-        $flags[$table]=[$normalized,$seen,$named,$linked,$alt,$last,$any,$field];
+        $flags[$table]=[$normalized,$seen,$named,$linked,$alt,$last,$any,$field,count($names)>1];
     }
     $pdo->exec('ROLLBACK');
     $route=file_get_contents(__DIR__.'/lib/warehouse-operations-route.php');
     $flags['route']=[strpos($route,'GpIntakeReport')!==false,strpos($route,"['cartons']")!==false,strpos($route,"['inventory']")!==false];
     $flags['report']=hash_file('sha256',__DIR__.'/lib/warehouse-intake-report.php')==='__REPORT__';
-    $index=file_get_contents(__DIR__.'/index.php');
-    $flags['write']=[substr_count($index,"'supplier'=>\$supplier")>=2,strpos($index,"\$x['supplier']")!==false];
-    $start=strpos($index,"if(\$p==='/api/warehouse/import'||");
-    $end=strpos($index,"if(\$p==='/api/warehouse/carton/delete')",$start);
-    $block=substr($index,$start,$end-$start);
-    $flags['import']=[(bool)$start,(bool)$end,substr_count($block,'supplier'),strpos($block,"\$_POST['supplier']")!==false,strpos($block,'$x=$_POST')!==false,strpos($block,"\$_POST['color']")!==false,strpos($block,'$x=input()')!==false,strpos($block,'$x=[')!==false,strpos($block,'$supplier=trim')!==false];
-    preg_match_all('/use\s*\(([^)]*)\)/',$block,$captures);
-    foreach($captures[1] as $vars)$flags['scope'][]=[strpos($vars,'$x')!==false,strpos($vars,'$supplier')!==false];
-    foreach(["\$supplier=","\$x['supplier']","'supplier'=>\$supplier","function(","use(","db(true","'supplier'=>","\$supplier,","\$supplier)","\$supplier??","\$supplier =","\$x=\$_POST"] as $k=>$expr){
-        $offset=0;
-        while(($pos=strpos($block,$expr,$offset))!==false){$flags['pos'][$k][]=$pos;$offset=$pos+1;}
-    }
     echo json_encode($flags);
-}catch(Throwable $e){echo json_encode(['line'=>$e->getLine(),'state'=>(int)$e->getCode()]);}
+}catch(Throwable $e){echo json_encode(['line'=>$e->getLine()]);}
