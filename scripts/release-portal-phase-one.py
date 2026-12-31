@@ -316,6 +316,79 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/browser-session.php" in changed:
+            module="lib/browser-session.php"
+            if changed!={module,"tests/browser-session.php","scripts/release-portal-phase-one.py"}:
+                raise RuntimeError("Unexpected browser update")
+            with TemporaryDirectory() as temp:
+                root=Path(temp)/"site"
+                for item in [module,"tests/browser-session.php"]:
+                    target=root/item
+                    target.parent.mkdir(parents=True,exist_ok=True)
+                    target.write_bytes((ROOT/item).read_bytes())
+                subprocess.run(["php","tests/browser-session.php"],cwd=root,check=True)
+            client=PhaseOneRelease(ftp,site)
+            originals={}
+            updates={module:(ROOT/module).read_bytes()}
+            targets=["index.php"]
+            for path in targets:
+                original=client.read(path)
+                router=original.decode()
+                prefix="__DIR__"
+                timeout="if(!empty($_SESSION['last_seen'])"
+                if router.count(timeout)!=1 or router.count("function auth(")!=1:
+                    raise RuntimeError("Unexpected browser session policy")
+                print("AGENT_CHECK auth",router.count("session_start();"),router.count("session_write_close("),router.count("setcookie(session_name()"),router.count("session_destroy();"),router.count("session_name('ghadir_session')"))
+                boot="require_once "+prefix+".'/lib/browser-session.php';PartnerBrowserSession::prepare();"
+                router=router.replace('session_start();',boot+'session_start();',1)
+                router=router.replace(timeout,"if(!isset($_SESSION['gp_browser'])&&"+timeout[3:])
+                start=router.index("function auth(")
+                end=router.index("return $u;}",router.index("if(!$u)fail(",start))
+                if end-start>2400:
+                    raise RuntimeError("Unexpected authentication guard")
+                check="if(!PartnerBrowserSession::valid($u)){session_unset();session_destroy();fail('ورود مجدد الزامی است',401);}"
+                renew="PartnerBrowserSession::renew($u);"
+                router=router[:end]+renew+router[end:]
+                router=router[:start]+router[start:].replace("if(!$u)fail(",check+"if(!$u)fail(",1)
+                subprocess.run(["php","-l"],input=router.encode(),check=True,capture_output=True)
+                originals[path]=original
+                updates[path]=router.encode()
+            from urllib.error import HTTPError as WebSessionError
+            from urllib.request import Request
+            if sys.argv[1]=="apply":
+                try:
+                    installed=client.read(module)
+                except error_perm as error:
+                    if not str(error).startswith("550"):
+                        raise
+                else:
+                    if installed!=updates[module]:
+                        raise RuntimeError("Unknown session module")
+                written=[]
+                try:
+                    for name,data in updates.items():
+                        if name in originals and client.read(name)!=originals[name]:
+                            raise RuntimeError("Concurrent change")
+                        client.publish(name,data)
+                        written.append(name)
+                        if client.read(name)!=data:
+                            raise RuntimeError("Verification failed")
+                    for name in targets:
+                        endpoint=site+"/api/me"
+                        try:
+                            urlopen(Request(endpoint,headers={"User-Agent":"Browser session test"}),timeout=30)
+                        except WebSessionError as error:
+                            if error.code!=401:
+                                raise
+                        else:
+                            raise RuntimeError("Expected anonymous rejection")
+                except Exception:
+                    for name in reversed(written):
+                        if name in originals:
+                            client.publish(name,originals[name])
+                    raise
+            print("AGENT_CHECK browser session verified",sys.argv[1])
+            return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/native-session.php" in changed:
             module="lib/native-session.php"
             if changed != {"scripts/release-portal-phase-one.py","tests/native-session.php"}:
