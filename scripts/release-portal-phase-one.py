@@ -316,6 +316,26 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/agent-save.test.js" in changed:
+            script="assets/plans-icon-agent-lock-v1.js"
+            if changed != {script,"scripts/release-portal-phase-one.py","tests/agent-save.test.js"}:
+                raise RuntimeError("Unexpected agent patch")
+            subprocess.run(["node","--test","tests/agent-save.test.js"],cwd=ROOT,check=True)
+            subprocess.run(["php","tests/guest-catalog.php"],cwd=ROOT,check=True)
+            client=PhaseOneRelease(ftp,site)
+            old=subprocess.check_output(["git","show",before+":"+script])
+            if client.read(script).replace(b"\r",b"")!=old:
+                raise RuntimeError("Unexpected channel asset")
+            router=client.read("partners/index.php").decode()
+            admin=client.read("index.php").decode()
+            guard="PartnerGuestCatalog::agent"
+            pos=router.find(guard)
+            print("AGENT_CHECK guards",router.count(guard),[(m.start()-pos) for m in re.finditer(r'\$ci\s*=(?!=)',router) if abs(m.start()-pos)<18000])
+            print("AGENT_CHECK refs",[(m.start()-pos) for m in re.finditer(r"\$s\['customers'\]\[\$ci\]",router) if abs(m.start()-pos)<6000])
+            edit=admin.find('/api/customers/edit')
+            print("AGENT_CHECK edit",edit>=0,[(m.start()-edit) for m in re.finditer("sales_channel|rep_role|parent_marketer_id|is_marketer",admin) if abs(m.start()-edit)<5500])
+            print("AGENT_CHECK libs",[(name,src.count('sales_channel'),src.count('/api/customers/edit')) for name in ftp.nlst('/lib') if re.fullmatch(r'(?:/lib/)?(?:customer|customers|people|channel)[a-z0-9_-]*\.php',name) for src in [client.read('lib/'+name.split('/')[-1]).decode()] if 'sales_channel' in src or '/api/customers/edit' in src])
+            return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "lib/warehouse-intake-report.php" in changed:
             if changed != {"scripts/release-portal-phase-one.py","lib/warehouse-intake-report.php","tests/warehouse-intake.php"}:
                 raise RuntimeError("Unexpected receipt patch")
