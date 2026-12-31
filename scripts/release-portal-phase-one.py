@@ -332,9 +332,9 @@ def main() -> None:
             region=admin[edit:edit+1700]
             def shape(s):
                 return re.sub(r"[^a-zA-Z0-9$=>?:.(),;\[\]{}!&|_+ -]",' ',re.sub(r"'[^']*'",lambda m:m[0][1:-1] if m[0][1:-1] in ['sales_channel','agent','sales_agent','rep','rep_role','parent_marketer_id','is_marketer','customers','active','customer_id','marketer','sub','visible_price_groups','id'] else '_',s))
-            print("AGENT_CHECK edit",shape(region[:1150]))
+            print("AGENT_CHECK edit",shape(region[len("/api/customers/edit")+1:1100]))
             pos=router.find("PartnerGuestCatalog::agent")
-            print("AGENT_CHECK ci",shape(router[pos-1916:pos-1690]))
+            print("AGENT_CHECK admin",admin.count("sales_channel"),admin.count("/api/customers/edit"),shape(admin[edit-220:edit-15]))
             print("AGENT_CHECK code",client.read("lib/guest-catalog.php").replace(b"\r",b"")== (ROOT/"lib/guest-catalog.php").read_bytes())
             return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "lib/warehouse-intake-report.php" in changed:
