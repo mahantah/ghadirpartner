@@ -8,6 +8,23 @@
     return node;
   };
 
+  function operationLabel(tag) {
+    const labels = {return:"مرجوعی",exchange_in:"تعویض · ورود دستگاه قبلی",exchange_out:"تعویض · خروج جایگزین",
+      later_return:"بعداً مرجوع شده",later_exchange:"بعداً تعویض شده"};
+    const box = create("span");
+    box.style.cssText = "display:block;white-space:normal;overflow-wrap:anywhere;margin-block:5px;font-size:12px;line-height:1.9";
+    const pill = create("b", labels[tag.kind] + (tag.qty ? " · " + number(tag.qty) + " دستگاه" : ""));
+    pill.style.cssText = "display:inline-block;border-radius:10px;padding:1px 8px;" +
+      (tag.kind.includes("exchange") ? "background:#ccfbf1;color:#115e59" : "background:#fef3c7;color:#92400e");
+    box.append(pill);
+    if (tag.order !== undefined) {
+      box.append(" سفارش ", create("bdi",tag.order || "ثبت نشده"));
+    }
+    box.append(create("span"," — " + (tag.note || "بدون توضیح")));
+    return box;
+  }
+  window.gpExitOperationLabels = tags => (tags || []).map(tag => operationLabel(tag).outerHTML).join("");
+
   class WarehouseReceipts {
     /** Use the authenticated automation client for the receipt summary and deferred serial lists. */
     constructor(request, list, status) {
@@ -50,11 +67,12 @@
     }
 
     /** Load serials on expansion to keep the report summary small. */
-    model(day, {product, quantity, suppliers = []}) {
+    model(day, {product, quantity, suppliers = [], operations = []}) {
       const row = create("details");
       const summary = create("summary");
       summary.append(create("span", product), create("strong", number(quantity) + " دستگاه"));
       summary.append(create("small", (suppliers.length ? suppliers.join("، ") : "ثبت نشده")));
+      for (const tag of operations) summary.firstElementChild.append(operationLabel(tag));
       const body = create("div");
       row.append(summary, body);
       let loaded = false;
@@ -75,6 +93,7 @@
             const details = serial_details[index];
             const names = details?.serial === serial ? details.suppliers : [];
             item.append(code, create("small", " · تأمین‌کننده: " + (names.length ? names.join("، ") : "ثبت نشده")));
+            if (details?.serial === serial && details.operation) item.append(operationLabel(details.operation));
             list.append(item);
           }
           body.replaceChildren(serials.length ? list : create("p", "سریالی برای این رسید ثبت نشده است."));
@@ -127,7 +146,7 @@
     const search = create("input");
     search.type = "search";
     search.maxLength = 90;
-    search.placeholder = "جست‌وجوی مدل، سریال یا تأمین‌کننده";
+    search.placeholder = "جست‌وجوی مدل، سریال، تأمین‌کننده، سفارش یا علت";
     search.setAttribute("aria-label",search.placeholder);
     header.after(search);
     report.search = search;

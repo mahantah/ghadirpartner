@@ -1,13 +1,20 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/warehouse-intake-labels.php';
 final class GpIntakeReport {
     private const WHOLESALE = 1;
-    public function receipts(array $movements, ?string $day, ?string $model, array $inventory = [], array $cartons = [], string $query = ""): array
+    public function receipts(array $movements, ?string $day, ?string $model, array $inventory = [], array $cartons = [], string $query = "", array $orders = []): array
     {
         $fold = static fn($v)=>strtolower(strtr(trim((string)$v),array_combine(
             preg_split('//u','۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩كي‌',-1,PREG_SPLIT_NO_EMPTY),
             str_split('01234567890123456789') + [20=>'ک',21=>'ی',22=>' '])));
         $needle = $fold($query);
+        $tags=[]; $links=[];
+        foreach ($orders as $order) {
+            if (!empty($order['id']) && (!empty($order['returns']) || !empty($order['exchanges']))) {
+                $links[(int)$order['id']]=GpWarehouseLabels::index($order);
+            }
+        }
         $matches = [];
         $totals = [];
         $serials = [];
@@ -43,6 +50,15 @@ final class GpIntakeReport {
             if ($needle !== '' && strpos($fold($date.' '.$product.' '.$recorded),$needle)!==false) $matches[$date][$product]=true;
             if ($recorded !== '') $suppliers[$date][$product][$recorded] = true;
             $details = [];
+            $link=$links[(int)($movement['order_id']??0)]??[];
+            $recordTag=static function($tag,$qty) use (&$tags,&$matches,$date,$product,$needle,$fold) {
+                if (!$tag) return;
+                $id=serialize($tag);
+                if (!isset($tags[$date][$product][$id])) $tags[$date][$product][$id]=$tag+['qty'=>0];
+                $tags[$date][$product][$id]['qty']+=$qty;
+                if ($needle!=='' && strpos($fold($tag['order'].' '.$tag['note'].' '.($tag['kind']==='exchange_in'?'تعویض':'مرجوعی')),$needle)!==false) $matches[$date][$product]=true;
+            };
+            if (empty($movement['serials'])) $recordTag(GpWarehouseLabels::incoming($link,$movement,''),(int)($movement['qty']??0));
             foreach ($movement['serials'] ?? [] as $serial) {
                 $serialKey = $key($product,$serial);
                 $candidates = $serialSuppliers[$serialKey] ?? $byBoxSerial[$serialKey] ?? [];
@@ -50,7 +66,9 @@ final class GpIntakeReport {
                 sort($names, SORT_STRING);
                 if ($needle !== '' && strpos($fold($serial.' '.implode(' ', $names)),$needle)!==false) $matches[$date][$product]=true;
                 foreach ($names as $name) $suppliers[$date][$product][$name] = true;
-                $details[] = ['serial'=>(string)$serial, 'suppliers'=>$names];
+                $tag=GpWarehouseLabels::incoming($link,$movement,(string)$serial);
+                $recordTag($tag,1);
+                $details[] = ['serial'=>(string)$serial, 'suppliers'=>$names]+($tag?['operation'=>$tag]:[]);
             }
             if ($day !== null) {
                 if ($date === $day && $model === $product) {
@@ -70,7 +88,7 @@ final class GpIntakeReport {
                 if ($needle !== '' && empty($matches[$date][$product])) continue;
                 $names = array_keys($suppliers[$date][$product] ?? []);
                 sort($names, SORT_STRING);
-                $rows[] = ['product' => (string)$product, 'quantity' => $quantity, 'suppliers'=>$names];
+                $rows[] = ['product' => (string)$product, 'quantity' => $quantity, 'suppliers'=>$names, 'operations'=>array_values($tags[$date][$product]??[])];
             }
             if ($rows) $days[] = ['day' => $date, 'models' => $rows];
         }

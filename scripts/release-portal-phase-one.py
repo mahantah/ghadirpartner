@@ -324,12 +324,66 @@ def main() -> None:
             originals={p:client.read(p) for p in ("index.php","app.html",route,report,asset)}
             index=originals["index.php"].decode()
             entry=originals[route].decode()
-            pos=index.index("if($p==='/export/exit.xlsx'){")
-            a=index.index("foreach($s['orders']??[] as $o){",pos)
+            helper="lib/warehouse-intake-labels.php"
+            test="tests/warehouse-event-labels.php"
+            if changed!={helper,asset,report,test,"scripts/release-portal-phase-one.py"}:
+                raise RuntimeError("Unexpected report change")
+            for name in (report,asset):
+                if originals[name].replace(b"\r",b"")!=subprocess.check_output(["git","show",before+":"+name]):
+                    raise RuntimeError("Unexpected report revision")
+            subprocess.run(["php",test],cwd=ROOT,check=True)
+            subprocess.run(["node","--check",asset],cwd=ROOT,check=True)
+            def once(s,anchor,replacement):
+                if s.count(anchor)!=1:
+                    raise RuntimeError("Unexpected report anchor: "+anchor[:60])
+                return s.replace(anchor,replacement,1)
+            entry=once(entry,"$state['cartons'] ?? [], $intakeSearch)","$state['cartons'] ?? [], $intakeSearch, $state['orders'] ?? [])")
+            anchor="$events[$key]['items'][]=['product'=>$sale['product']"
+            index=once(index,anchor,anchor+",'movement_id'=>$sale['id']??0,'movement_note'=>$sale['note']??''")
+            loop="foreach($s['orders']??[] as $o){"
+            a=index.index(loop,index.index("if($p==='/export/exit.xlsx'){"))
             b=index.index("usort($data",a)
-            section=index[a:b]
-            print("AGENT_CHECK shape",re.sub("[^a-zA-Z0-9$>_,.(){}:=; ]"," ",re.sub(r"'[^']*'",lambda m:m[0] if m[0][1:-1] in ['date','order','product','qty','shipping','by','items','serials','number','at','order_number'] else "'_'",section))[:1800])
-            print("AGENT_CHECK flags",[(p,originals[p].replace(b"\r",b"")==subprocess.check_output(["git","show",before+":"+p])) for p in (asset,report)],entry.count("$intakeSearch)"),index.count("$events[$key]['items'][]="))
+            part=once(index[a:b],loop,"require_once __DIR__.'/lib/warehouse-intake-labels.php';$gpLabelRows=($_GET['view']??'')==='warehouse_rows';"+loop+"if($gpLabelRows)$gpLabelIndex=GpWarehouseLabels::index($o);")
+            pos=part.index(";",part.index("$data[]"))+1
+            part=part[:pos]+"if($gpLabelRows)$data[count($data)-1]['operations']=GpWarehouseLabels::outgoing($gpLabelIndex,$it,(string)($ev['at']??''),$qty);"+part[pos:]
+            part=once(part,"'qty','shipping','by']","'qty','shipping','by','operations']")
+            index=index[:a]+part+index[b:]
+            html=once(originals["app.html"].decode(),asset+"?v=2",asset+"?v=3")
+            html=once(html,"items:[{product:row.product,qty:row.qty}]","items:[{product:row.product,qty:row.qty,operations:row.operations}]")
+            a=html.index("function gpRenderExitRows(events)")
+            b=html.index("function closeJPickers()",a)
+            field="${esc(x.it.product)}</div>"
+            block=once(html[a:b],field,field+"${window.gpExitOperationLabels?.(x.it.operations)||''}")
+            html=html[:a]+block+html[b:]
+            subprocess.run(["node","--check"],input=block.encode(),capture_output=True,check=True)
+            updates={helper:(ROOT/helper).read_bytes(),report:(ROOT/report).read_bytes(),route:entry.encode(),"index.php":index.encode(),asset:(ROOT/asset).read_bytes(),"app.html":html.encode()}
+            for name,data in updates.items():
+                if name.endswith(".php"):
+                    subprocess.run(["php","-l"],input=data,check=True,capture_output=True)
+            if sys.argv[1]=="apply":
+                try:
+                    installed=client.read(helper)
+                except error_perm as error:
+                    if not str(error).startswith("550"):
+                        raise
+                else:
+                    if installed!=updates[helper]:
+                        raise RuntimeError("Unknown session helper")
+                written=[]
+                try:
+                    for name,data in updates.items():
+                        if name in originals and client.read(name)!=originals[name]:
+                            raise RuntimeError("Concurrent change")
+                        client.publish(name,data)
+                        written.append(name)
+                        if client.read(name)!=data:
+                            raise RuntimeError("Verification failed")
+                except Exception:
+                    for name in reversed(written):
+                        if name in originals:
+                            client.publish(name,originals[name])
+                    raise
+            print("AGENT_CHECK labels verified",sys.argv[1])
             return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/channel-offers-loader.test.js" in changed:
             asset="assets/channel-offers-loader.js"
