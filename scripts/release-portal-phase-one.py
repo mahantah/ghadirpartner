@@ -328,13 +328,14 @@ def main() -> None:
                 raise RuntimeError("Unexpected channel asset")
             router=client.read("partners/index.php").decode()
             admin=client.read("index.php").decode()
-            guard="PartnerGuestCatalog::agent"
-            pos=router.find(guard)
-            print("AGENT_CHECK guards",router.count(guard),[(m.start()-pos) for m in re.finditer(r'\$ci\s*=(?!=)',router) if abs(m.start()-pos)<18000])
-            print("AGENT_CHECK refs",[(m.start()-pos) for m in re.finditer(r"\$s\['customers'\]\[\$ci\]",router) if abs(m.start()-pos)<6000])
             edit=admin.find('/api/customers/edit')
-            print("AGENT_CHECK edit",edit>=0,[(m.start()-edit) for m in re.finditer("sales_channel|rep_role|parent_marketer_id|is_marketer",admin) if abs(m.start()-edit)<5500])
-            print("AGENT_CHECK libs",[(name,src.count('sales_channel'),src.count('/api/customers/edit')) for name in ftp.nlst('/lib') if re.fullmatch(r'(?:/lib/)?(?:customer|customers|people|channel)[a-z0-9_-]*\.php',name) for src in [client.read('lib/'+name.split('/')[-1]).decode()] if 'sales_channel' in src or '/api/customers/edit' in src])
+            region=admin[edit:edit+1700]
+            def shape(s):
+                return re.sub(r"[^a-zA-Z0-9$=>?:.(),;\[\]{}!&|_+ -]",' ',re.sub(r"'[^']*'",lambda m:m[0][1:-1] if m[0][1:-1] in ['sales_channel','agent','sales_agent','rep','rep_role','parent_marketer_id','is_marketer','customers','active','customer_id','marketer','sub','visible_price_groups','id'] else '_',s))
+            print("AGENT_CHECK edit",shape(region[:1150]))
+            pos=router.find("PartnerGuestCatalog::agent")
+            print("AGENT_CHECK ci",shape(router[pos-1916:pos-1690]))
+            print("AGENT_CHECK code",client.read("lib/guest-catalog.php").replace(b"\r",b"")== (ROOT/"lib/guest-catalog.php").read_bytes())
             return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "lib/warehouse-intake-report.php" in changed:
             if changed != {"scripts/release-portal-phase-one.py","lib/warehouse-intake-report.php","tests/warehouse-intake.php"}:
