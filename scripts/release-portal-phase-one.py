@@ -316,6 +316,52 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/channel-offers-loader.test.js" in changed:
+            asset="assets/channel-offers-loader.js"
+            if changed!={asset,"scripts/release-portal-phase-one.py","tests/channel-offers-loader.test.js"}:
+                raise RuntimeError("Unexpected channel offers patch")
+            subprocess.run(["node","--test","tests/channel-offers-loader.test.js"],cwd=ROOT,check=True)
+            client=PhaseOneRelease(ftp,site)
+            menu="assets/menu-live-v3.js"
+            originals={name:client.read(name) for name in (menu,"app.html")}
+            def swap(text,old,new):
+                if text.count(old)!=1:
+                    raise RuntimeError("Unexpected channel offers anchor: "+old[:35])
+                return text.replace(old,new,1)
+            source=originals[menu].decode().replace("\r\n","\n")
+            ref=(ROOT/menu).read_text()
+            start=ref.index("    if (typeof loadPortalAdmin === 'function' && !(window.PORTAL_CATALOG")
+            end=ref.index("\n  }",start)
+            source=swap(source,ref[start:end],"    if (typeof loadPortalOffers === 'function') loadPortalOffers('channel');")
+            html=originals["app.html"].decode()
+            start="async function loadPortalOffers(){try{PORTAL_OFFERS=await req('/api/offers');"
+            a=html.index(start)
+            b=html.index("}catch(e){alert(e.message)}}",a)
+            renderer="function gpRenderChannelOffers(catalog){"+html[a+len(start):b]+"}"
+            renderer=swap(renderer,"PORTAL_CATALOG.map(","catalog.map(")
+            loader=(ROOT/asset).read_text()+"\n"+renderer
+            html=swap(html,html[a:b+len("}catch(e){alert(e.message)}}")],loader)
+            html=swap(html,"PORTAL_CATALOG=cat;","PORTAL_CATALOG=gpProductList(cat);")
+            html=swap(html,menu+"?v=",menu+"?channelFix=1&v=")
+            for js in (source,loader):
+                subprocess.run(["node","--check"],input=js.encode(),capture_output=True,check=True)
+            updates={menu:source.encode(),"app.html":html.encode()}
+            if sys.argv[1]=="apply":
+                written=[]
+                try:
+                    for name,data in updates.items():
+                        if client.read(name)!=originals[name]:
+                            raise RuntimeError("Concurrent page change")
+                        client.publish(name,data)
+                        written.append(name)
+                        if client.read(name)!=data:
+                            raise RuntimeError("Channel page verification failed")
+                except Exception:
+                    for name in reversed(written):
+                        client.publish(name,originals[name])
+                    raise
+            print("AGENT_CHECK channel loading verified",sys.argv[1])
+            return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/browser-session.php" in changed:
             module="lib/browser-session.php"
             if changed!={module,"tests/browser-session.php","scripts/release-portal-phase-one.py"}:
