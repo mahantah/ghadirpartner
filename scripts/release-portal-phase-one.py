@@ -316,6 +316,21 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/warehouse-event-labels.php" in changed:
+            client=PhaseOneRelease(ftp,site)
+            route="lib/warehouse-operations-route.php"
+            report="lib/warehouse-intake-report.php"
+            asset="assets/warehouse-intake-report.js"
+            originals={p:client.read(p) for p in ("index.php","app.html",route,report,asset)}
+            index=originals["index.php"].decode()
+            entry=originals[route].decode()
+            pos=index.index("if($p==='/export/exit.xlsx'){")
+            a=index.index("foreach($s['orders']??[] as $o){",pos)
+            b=index.index("usort($data",a)
+            section=index[a:b]
+            print("AGENT_CHECK shape",re.sub("[^a-zA-Z0-9$>_,.(){}:=; ]"," ",re.sub(r"'[^']*'",lambda m:m[0] if m[0][1:-1] in ['date','order','product','qty','shipping','by','items','serials','number','at','order_number'] else "'_'",section))[:1800])
+            print("AGENT_CHECK flags",[(p,originals[p].replace(b"\r",b"")==subprocess.check_output(["git","show",before+":"+p])) for p in (asset,report)],entry.count("$intakeSearch)"),index.count("$events[$key]['items'][]="))
+            return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/channel-offers-loader.test.js" in changed:
             asset="assets/channel-offers-loader.js"
             if changed!={asset,"scripts/release-portal-phase-one.py","tests/channel-offers-loader.test.js"}:
