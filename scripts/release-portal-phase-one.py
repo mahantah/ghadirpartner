@@ -338,7 +338,11 @@ def main() -> None:
                 timeout="if(!empty($_SESSION['last_seen'])"
                 if router.count(timeout)!=1 or router.count("function auth(")!=1:
                     raise RuntimeError("Unexpected browser session policy")
-                print("AGENT_CHECK auth",router.count("session_start();"),router.count("session_write_close("),router.count("setcookie(session_name()"),router.count("session_destroy();"),router.count("session_name('ghadir_session')"))
+                if router.count("setcookie(session_name()")!=1 or router.count("session_start();")!=2 or router.count("session_name('ghadir_session')")!=1:
+                    raise RuntimeError("Unexpected session cookie setup")
+                if router.index("setcookie(session_name()")<router.index("session_start();"):
+                    raise RuntimeError("Unexpected cookie refresh order")
+                router=router.replace("setcookie(session_name()", "if(!isset($_SESSION['gp_browser']))setcookie(session_name()",1)
                 boot="require_once "+prefix+".'/lib/browser-session.php';PartnerBrowserSession::prepare();"
                 router=router.replace('session_start();',boot+'session_start();',1)
                 router=router.replace(timeout,"if(!isset($_SESSION['gp_browser'])&&"+timeout[3:])
@@ -355,6 +359,22 @@ def main() -> None:
                 updates[path]=router.encode()
             from urllib.error import HTTPError as WebSessionError
             from urllib.request import Request
+            from secrets import token_hex
+            import time
+            stage="gp-browser-"+uuid4().hex+".php"
+            nonce=token_hex(32)
+            guard="<?php if(time()>"+str(int(time.time())+150)+"||!hash_equals('"+nonce+"',$_SERVER['HTTP_X_SESSION_CHECK']??'')){http_response_code(404);exit;}ini_set('display_errors','0');"
+            source=(ROOT/module).read_text().split("declare(strict_types=1);",1)[1].replace("dirname(__DIR__,2)","dirname(__DIR__)")
+            test=(ROOT/"tests/browser-session.php").read_text().split("require dirname(__DIR__).'/lib/browser-session.php';",1)[1]
+            probe=guard+source+test+"echo 'BROWSER_OK';"
+            try:
+                client.publish(stage,probe.encode())
+                with urlopen(Request(site+"/"+stage,data=b"test",headers={"X-Session-Check":nonce}),timeout=30) as res:
+                    cookies=res.headers.get_all("Set-Cookie") or []
+                    if res.read()!=b"BROWSER_OK" or not any("Max-Age=31536000" in c and "httponly" in c.lower() and "secure" in c.lower() for c in cookies):
+                        raise RuntimeError("Browser persistence check failed")
+            finally:
+                ftp.delete("/"+stage)
             if sys.argv[1]=="apply":
                 try:
                     installed=client.read(module)
