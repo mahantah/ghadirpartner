@@ -24,6 +24,7 @@ verifyNative(PartnerNativeSession::prepare($dir));
 session_start();
 verifyNative($_SESSION['uid']===2 && PartnerNativeSession::valid($user));
 verifyNative(!PartnerNativeSession::valid(null));
+verifyNative(!PartnerNativeSession::valid(['roles'=>['admin']]+$user));
 verifyNative(!PartnerNativeSession::valid(['password_hash'=>'changed']+$user));
 verifyNative(!PartnerNativeSession::valid(['active'=>false]+$user));
 verifyNative(!PartnerNativeSession::valid(['customer_id'=>9]+$user));
