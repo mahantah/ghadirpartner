@@ -316,6 +316,19 @@ def main() -> None:
         ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
         ftp.prot_p()
         site = config["portal_url"].rsplit("/partners/", 1)[0]
+        if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/native-session.php" in changed:
+            module="lib/native-session.php"
+            if changed != {module,"scripts/release-portal-phase-one.py","tests/native-session.php"}:
+                raise RuntimeError("Unexpected native session patch")
+            subprocess.run(["php","tests/native-session.php"],cwd=ROOT,check=True)
+            client=PhaseOneRelease(ftp,site)
+            path="partners/index.php"
+            original=client.read(path)
+            router=original.decode()
+            anchors=["session_start();","if(!empty($_SESSION['last_seen'])&&time()-$_SESSION['last_seen']>1800)","$_SESSION['uid']=$u['id'];","function auth(","if(!$u)fail(","session_destroy();","session_write_close();","$cookiePath=","$_SESSION['last_seen']=time();","$u=db(false,function($s)","session_regenerate_id(true);","/api/logout","$u['active']","$_SESSION['uid']"]
+            print("AGENT_CHECK session",[router.count(a) for a in anchors])
+            print("AGENT_CHECK ttl",re.findall(r"last_seen'\]\s*>\s*(\d+)",router))
+            return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/agent-save.test.js" in changed:
             script="assets/plans-icon-agent-lock-v1.js"
             if changed != {script,"scripts/release-portal-phase-one.py","tests/agent-save.test.js"}:
