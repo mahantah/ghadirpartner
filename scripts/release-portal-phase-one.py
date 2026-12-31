@@ -325,9 +325,64 @@ def main() -> None:
             path="partners/index.php"
             original=client.read(path)
             router=original.decode()
-            anchors=["session_start();","if(!empty($_SESSION['last_seen'])&&time()-$_SESSION['last_seen']>1800)","$_SESSION['uid']=$u['id'];","function auth(","if(!$u)fail(","session_destroy();","session_write_close();","$cookiePath=","$_SESSION['last_seen']=time();","$u=db(false,function($s)","session_regenerate_id(true);","/api/logout","$u['active']","$_SESSION['uid']"]
-            print("AGENT_CHECK session",[router.count(a) for a in anchors])
-            print("AGENT_CHECK ttl",re.findall(r"last_seen'\]\s*>\s*(\d+)",router))
+            timeout="session_start();if(!empty($_SESSION['last_seen'])&&time()-$_SESSION['last_seen']>1800)"
+            hook="require_once dirname(__DIR__).'/lib/native-session.php';"
+            hook+="PartnerNativeSession::prepare(PartnerNativeSession::directory());session_start();"
+            hook+="if(!isset($_SESSION['gp_native_binding'])&&!empty($_SESSION['last_seen'])&&time()-$_SESSION['last_seen']>1800)"
+            if router.count(timeout)!=1 or router.count('function auth(')!=1:
+                raise RuntimeError("Unexpected session initialization")
+            router=router.replace(timeout,hook)
+            start=router.index('function auth(')
+            end=router.index('return $u;}',router.index('if(!$u)fail(',start))
+            if end-start>2400:
+                raise RuntimeError("Unexpected active-user lookup")
+            check="if(!PartnerNativeSession::valid($u)){session_unset();session_destroy();fail('ورود مجدد الزامی است',401);}"
+            persist="PartnerNativeSession::persist($u,PartnerNativeSession::directory());"
+            router=router[:end]+persist+router[end:]
+            router=router[:start]+router[start:].replace('if(!$u)fail(',check+'if(!$u)fail(',1)
+            subprocess.run(["php","-l"],input=router.encode(),check=True,capture_output=True)
+            import time
+            from secrets import token_hex
+            from urllib.request import Request
+            nonce=token_hex(32)
+            stage="gp-session-"+uuid4().hex+".php"
+            guard="<?php if(time()>"+str(int(time.time())+150)+"||!hash_equals('"+nonce+"',$_SERVER['HTTP_X_SESSION_CHECK']??'')){http_response_code(404);exit;}ini_set('display_errors','0');"
+            source=(ROOT/module).read_text().split("declare(strict_types=1);",1)[1]
+            test=(ROOT/"tests/native-session.php").read_text().split("require dirname(__DIR__).'/lib/native-session.php';",1)[1]
+            probe=guard+source+test.replace("sys_get_temp_dir()", "dirname(__DIR__)")+"echo 'SESSION_OK';"
+            try:
+                client.publish(stage,probe.encode())
+                with urlopen(Request(site+"/"+stage,data=b"test",headers={"X-Session-Check":nonce}),timeout=30) as res:
+                    if res.read()!=b"SESSION_OK":
+                        raise RuntimeError("Host session test failed")
+            finally:
+                ftp.delete("/"+stage)
+            if sys.argv[1]=="apply":
+                if client.read(path)!=original:
+                    raise RuntimeError("Router changed during test")
+                try:
+                    client.read(module)
+                except error_perm as error:
+                    if not str(error).startswith("550"):
+                        raise
+                else:
+                    raise RuntimeError("Session module exists")
+                client.publish(module,(ROOT/module).read_bytes())
+                try:
+                    client.publish(path,router.encode())
+                    if client.read(path)!=router.encode() or client.read(module)!=(ROOT/module).read_bytes():
+                        raise RuntimeError("Deployment verification failed")
+                    try:
+                        urlopen(Request(site+"/partners/api/me",headers={"User-Agent":"GhadirPartnerNative/test Android"}),timeout=30)
+                    except HTTPError as error:
+                        if error.code!=401:
+                            raise
+                    else:
+                        raise RuntimeError("Expected unauthenticated response")
+                except Exception:
+                    client.publish(path,original)
+                    raise
+            print("AGENT_CHECK session verified",sys.argv[1])
             return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/agent-save.test.js" in changed:
             script="assets/plans-icon-agent-lock-v1.js"
