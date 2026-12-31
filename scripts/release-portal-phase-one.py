@@ -328,14 +328,66 @@ def main() -> None:
                 raise RuntimeError("Unexpected channel asset")
             router=client.read("partners/index.php").decode()
             admin=client.read("index.php").decode()
-            edit=admin.find('/api/customers/edit')
-            region=admin[edit:edit+1700]
-            def shape(s):
-                return re.sub(r"[^a-zA-Z0-9$=>?:.(),;\[\]{}!&|_+ -]",' ',re.sub(r"'[^']*'",lambda m:m[0][1:-1] if m[0][1:-1] in ['sales_channel','agent','sales_agent','rep','rep_role','parent_marketer_id','is_marketer','customers','active','customer_id','marketer','sub','visible_price_groups','id'] else '_',s))
-            print("AGENT_CHECK edit",shape(region[len("/api/customers/edit")+1:1100]))
-            pos=router.find("PartnerGuestCatalog::agent")
-            print("AGENT_CHECK admin",admin.count("sales_channel"),admin.count("/api/customers/edit"),shape(admin[edit-220:edit-15]))
-            print("AGENT_CHECK code",client.read("lib/guest-catalog.php").replace(b"\r",b"")== (ROOT/"lib/guest-catalog.php").read_bytes())
+            shell=client.read("app.html")
+            tag=b"assets/plans-icon-agent-lock-v1.js?v=1&whfix=20261028a"
+            if shell.count(tag)!=1:
+                raise RuntimeError("Unexpected agent asset reference")
+            sources={script:client.read(script),"app.html":shell}
+            files={script:(ROOT/script).read_bytes(),"app.html":shell.replace(tag,tag+b"&channel=2")}
+            if client.read("lib/guest-catalog.php").replace(b"\r",b"")!=(ROOT/"lib/guest-catalog.php").read_bytes() or router.count("PartnerGuestCatalog::agent")!=2:
+                raise RuntimeError("Unexpected ordering policy")
+            route="if($p==='/api/customers/edit'){$u=auth(['sales']);"
+            anchor="$c['parent_marketer_id']=$newParent;"
+            if admin.count(route)!=1:
+                raise RuntimeError("Unexpected customer edit authorization")
+            start=admin.index(route)
+            end=admin.index("return $c;}));}",start)
+            block=admin[start:end]
+            if block.count(anchor)!=1 or "sales_channel" in block or "$c=&$s['customers'][$i];" not in block:
+                raise RuntimeError("Unexpected customer edit implementation")
+            patch="""if(array_key_exists('sales_channel',$x)){
+                $channel=$x['sales_channel'];
+                $role=$x['rep_role']??null;
+                if($channel==='agent'){
+                    if($role!=='agent'||$newParent!==0||!empty($c['is_marketer']))fail('مدل عامل فروش با اطلاعات همکاری سازگار نیست',422);
+                }elseif($channel==='rep'){
+                    $role=$newParent>0?'sub':(!empty($c['is_marketer'])?'marketer':'rep');
+                }else{fail('مدل همکاری معتبر نیست',422);}
+                $c['sales_channel']=$channel;
+                $c['rep_role']=$role;
+            }"""
+            changed_block=block.replace(anchor,anchor+patch)
+            sources["index.php"]=admin.encode()
+            files["index.php"]=(admin[:start]+changed_block+admin[end:]).encode()
+            subprocess.run(["php","-l"],input=files["index.php"],capture_output=True,check=True)
+            fixture="""require 'lib/guest-catalog.php';
+            function fail($m,$code){throw new DomainException($m,$code);}
+            function applyChannel($c,$x,$newParent=0){"""+anchor+patch+"""return $c;}
+            $agent=['sales_channel'=>'agent','rep_role'=>'agent'];
+            $c=applyChannel(['id'=>7],$agent);
+            if(!PartnerGuestCatalog::agent($c)||$c['id']!==7||applyChannel($c,[])!==$c)exit(1);
+            if(PartnerGuestCatalog::agent(applyChannel($c,['sales_channel'=>'rep'])))exit(2);
+            if(PartnerGuestCatalog::agent(applyChannel([],['visible_price_groups'=>['agent']])))exit(3);
+            foreach([[[],$agent,1],[['is_marketer'=>true],$agent,0],[[],['sales_channel'=>'agent'],0]] as $args){
+                try{applyChannel(...$args);exit(4);}catch(DomainException $e){}
+            }"""
+            subprocess.run(["php","-r",fixture],cwd=ROOT,check=True)
+
+            if sys.argv[1]=="apply":
+                written=[]
+                try:
+                    for name,data in files.items():
+                        if client.read(name)!=sources[name]:
+                            raise RuntimeError("Concurrent change")
+                        client.publish(name,data)
+                        written.append(name)
+                        if client.read(name)!=data:
+                            raise RuntimeError("Agent patch verification failed")
+                except Exception:
+                    for name in reversed(written):
+                        client.publish(name,sources[name])
+                    raise
+            print("AGENT_CHECK verified",sys.argv[1])
             return
         if re.fullmatch(r"[a-f0-9]{40}",before) and "lib/warehouse-intake-report.php" in changed:
             if changed != {"scripts/release-portal-phase-one.py","lib/warehouse-intake-report.php","tests/warehouse-intake.php"}:
