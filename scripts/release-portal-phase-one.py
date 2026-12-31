@@ -318,7 +318,7 @@ def main() -> None:
         site = config["portal_url"].rsplit("/partners/", 1)[0]
         if re.fullmatch(r"[a-f0-9]{40}",before) and "tests/native-session.php" in changed:
             module="lib/native-session.php"
-            if changed != {module,"scripts/release-portal-phase-one.py","tests/native-session.php"}:
+            if changed != {"scripts/release-portal-phase-one.py","tests/native-session.php"}:
                 raise RuntimeError("Unexpected native session patch")
             subprocess.run(["php","tests/native-session.php"],cwd=ROOT,check=True)
             client=PhaseOneRelease(ftp,site)
@@ -349,6 +349,7 @@ def main() -> None:
             guard="<?php if(time()>"+str(int(time.time())+150)+"||!hash_equals('"+nonce+"',$_SERVER['HTTP_X_SESSION_CHECK']??'')){http_response_code(404);exit;}ini_set('display_errors','0');"
             source=(ROOT/module).read_text().split("declare(strict_types=1);",1)[1]
             test=(ROOT/"tests/native-session.php").read_text().split("require dirname(__DIR__).'/lib/native-session.php';",1)[1]
+            from urllib.error import HTTPError as session_http_error
             probe=guard+source+test.replace("sys_get_temp_dir()", "dirname(__DIR__)")+"echo 'SESSION_OK';"
             try:
                 client.publish(stage,probe.encode())
@@ -361,12 +362,13 @@ def main() -> None:
                 if client.read(path)!=original:
                     raise RuntimeError("Router changed during test")
                 try:
-                    client.read(module)
+                    installed=client.read(module)
                 except error_perm as error:
                     if not str(error).startswith("550"):
                         raise
                 else:
-                    raise RuntimeError("Session module exists")
+                    if installed!=(ROOT/module).read_bytes():
+                        raise RuntimeError("Unexpected session module")
                 client.publish(module,(ROOT/module).read_bytes())
                 try:
                     client.publish(path,router.encode())
@@ -374,7 +376,7 @@ def main() -> None:
                         raise RuntimeError("Deployment verification failed")
                     try:
                         urlopen(Request(site+"/partners/api/me",headers={"User-Agent":"GhadirPartnerNative/test Android"}),timeout=30)
-                    except HTTPError as error:
+                    except session_http_error as error:
                         if error.code!=401:
                             raise
                     else:
